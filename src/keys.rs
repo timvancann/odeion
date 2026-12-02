@@ -40,6 +40,8 @@ pub enum Mode {
     Practice,
     /// The keyboard in the sidebar's queue, from the library or practice.
     Queue,
+    /// The scales reference, over the library or practice.
+    Scales,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -189,6 +191,16 @@ pub enum Action {
     DeletePlaylist,
     /// Sort the open playlist, or the one a menu was opened on, once. No key.
     SortPlaylist(crate::playlists::SortBy),
+    /// The scales reference: open (true), or back to the view under it.
+    Scales(bool),
+    /// In the scales reference: the next (true) or previous scale of the family.
+    ScaleStep(bool),
+    /// The drawn scale's chords, open or closed.
+    ScaleChords,
+    /// The next (true) or previous key.
+    KeyStep(bool),
+    /// Scale family n (from 0): major, melodic minor, harmonic minor, other.
+    Family(usize),
 }
 
 /// A key as GPUI reports it: `key` is the character or a name like "left", with shift
@@ -212,11 +224,18 @@ pub fn command_keys(platform: bool, control: bool) -> (bool, bool) {
 /// What a key does in `mode`. `pending` holds the first key of `gg`, `zz` and `dd`.
 pub fn press(mode: Mode, p: Press, keyboard: Keyboard, pending: &mut Option<char>) -> Option<Action> {
     let first = pending.take();
+    // ⇧← ⇧→ change the key here, before `anywhere` takes them as a seek.
+    if mode == Mode::Scales
+        && let Some(action) = scale_keys(p)
+    {
+        return Some(action);
+    }
     if let Some(action) = anywhere(p) {
         return Some(action);
     }
     let vim = keyboard == Keyboard::Vim;
     match mode {
+        Mode::Scales => scale_commands(p).or_else(|| outside(p)).or_else(|| if vim { vim_scales(p) } else { None }),
         Mode::Search => search(p),
         Mode::Library => outside(p)
             .or_else(|| library(p))
@@ -280,6 +299,7 @@ pub fn anywhere(p: Press) -> Option<Action> {
         ("right", ..) => Next,
         ("1", false, false) => SetPractice(false),
         ("2", false, false) => SetPractice(true),
+        ("3", false, false) => Scales(true),
         ("o", false, false) => AddVariation,
         ("?", ..) => Help,
         ("/", ..) if p.shift => Help,
@@ -450,6 +470,51 @@ fn vim_queue(p: Press, first: Option<char>, pending: &mut Option<char>) -> Optio
             *pending = Some('d');
             return None;
         }
+        _ => return None,
+    })
+}
+
+/// The scales reference's own keys, shared by both keyboards.
+fn scale_keys(p: Press) -> Option<Action> {
+    use Action::*;
+    if p.cmd || p.ctrl || p.alt {
+        return None;
+    }
+    if let Some(n) = p.key.parse::<usize>().ok().filter(|n| (1..=4).contains(n)) {
+        return Some(Family(n - 1));
+    }
+    Some(match (p.key, p.shift) {
+        ("left", true) => KeyStep(false),
+        ("right", true) => KeyStep(true),
+        ("up", false) => ScaleStep(false),
+        ("down", false) => ScaleStep(true),
+        ("enter", false) => ScaleChords,
+        ("escape", _) => Scales(false),
+        ("?", _) => Help,
+        _ => return None,
+    })
+}
+
+/// The ⌘ keys the scales reference shares with practice, on the playing song.
+fn scale_commands(p: Press) -> Option<Action> {
+    use Action::*;
+    match (p.key, p.cmd, p.ctrl, p.alt, p.shift) {
+        ("n", true, false, false, false) => Some(AddToPlaylist),
+        ("i", true, false, false, false) => Some(EditInfo),
+        _ => None,
+    }
+}
+
+fn vim_scales(p: Press) -> Option<Action> {
+    use Action::*;
+    if p.cmd || p.ctrl || p.alt {
+        return None;
+    }
+    Some(match (p.key, p.shift) {
+        ("j", false) => ScaleStep(true),
+        ("k", false) => ScaleStep(false),
+        ("h", false) => Seek(-SEEK),
+        ("l", false) => Seek(SEEK),
         _ => return None,
     })
 }
@@ -667,13 +732,13 @@ pub fn sheet(mode: Mode) -> impl Iterator<Item = &'static Group> {
     SHEET.iter().filter(move |g| g.modes.contains(&mode))
 }
 
-use Mode::{Library, Practice, Queue, Search};
+use Mode::{Library, Practice, Queue, Scales, Search};
 
 /// Every shortcut, as the ⌘? sheet lists them, one keycap per space-separated key.
 pub const SHEET: &[Group] = &[
     Group {
         title: "Playing",
-        modes: &[Library, Practice],
+        modes: &[Library, Practice, Scales],
         lines: &[
             ("Space", "", "", "pause or resume"),
             ("← →", "", "", "back or forward 5 seconds, a beat on the grid"),
@@ -692,6 +757,7 @@ pub const SHEET: &[Group] = &[
             ("⌘← ⌘→", "H L", "", "previous or next song"),
             ("⌘S", "s", "", "shuffle on or off"),
             ("Tab ⌘2", "p", "", "practice mode"),
+            ("⌘3", "", "", "the scales reference"),
             ("⌘? ?", "", "", "these keys"),
         ],
     },
@@ -784,12 +850,27 @@ pub const SHEET: &[Group] = &[
             ("+ ⌘N", "", "", "add the playing song to a playlist"),
             ("1 2 3", "", "", "mute stem 1, 2, 3 (up to 9)"),
             ("⌥1 ⌥2", "", "", "solo stem 1, 2 (again to end it)"),
+            ("⌘3", "", "", "the scales reference"),
+            ("⌘? ?", "", "", "these keys"),
+        ],
+    },
+    Group {
+        title: "Scales",
+        modes: &[Scales],
+        lines: &[
+            ("↑ ↓", "j k", "", "the next or previous scale"),
+            ("Enter", "", "", "its chords, open or closed"),
+            ("⇧← ⇧→", "", "", "the previous or next key"),
+            ("1 2 3 4", "", "", "major, melodic minor, harmonic minor, other"),
+            ("", "h l", "", "back or forward 5 seconds"),
+            ("Esc", "", "", "back to where you were"),
+            ("⌘1 ⌘2", "", "", "the library or practice"),
             ("⌘? ?", "", "", "these keys"),
         ],
     },
     Group {
         title: "Songs",
-        modes: &[Search, Practice],
+        modes: &[Search, Practice, Scales],
         lines: &[
             ("⌘← ⌘→", "", "", "previous or next song"),
             ("⌘S", "", "", "shuffle on or off"),
@@ -801,7 +882,7 @@ pub const SHEET: &[Group] = &[
     },
     Group {
         title: "Sidebar",
-        modes: &[Library, Practice],
+        modes: &[Library, Practice, Scales],
         lines: &[("`", "", "", "into the queue"), ("⌘B ⌃⌘S", "", "", "sidebar open or collapsed")],
     },
     Group {
@@ -820,7 +901,7 @@ pub const SHEET: &[Group] = &[
     },
     Group {
         title: "App",
-        modes: &[Library, Search, Practice, Queue],
+        modes: &[Library, Search, Practice, Queue, Scales],
         lines: &[
             ("⌘,", "", "", "settings"),
             ("⌘E ⌥⌘E", "", "", "the EQ"),
@@ -849,7 +930,7 @@ mod tests {
         assert!(search.contains(&expected), "{search:?}");
     }
 
-    const MODES: [Mode; 4] = [Library, Search, Practice, Queue];
+    const MODES: [Mode; 5] = [Library, Search, Practice, Queue, Scales];
     const BOTH: [Keyboard; 2] = [Mac, Vim];
 
     fn press_key(key: &str) -> Press<'_> {
@@ -1022,9 +1103,10 @@ mod tests {
             assert_eq!(resolve("⌘0", Practice, keyboard), Some(Action::ZoomFit));
             assert_eq!(resolve("⌘N", Library, keyboard), Some(Action::AddToPlaylist));
             assert_eq!(resolve("⌘N", Practice, keyboard), Some(Action::AddToPlaylist));
-            for mode in [Library, Search, Practice] {
+            for mode in [Library, Search, Practice, Scales] {
                 assert_eq!(resolve("⌘I", mode, keyboard), Some(Action::EditInfo), "{mode:?}");
             }
+            assert_eq!(resolve("⌘N", Scales, keyboard), Some(Action::AddToPlaylist));
             for mode in [Library, Search] {
                 assert_eq!(resolve("⌥Enter", mode, keyboard), Some(Action::Queue(false)));
                 assert_eq!(resolve("⇧⌥Enter", mode, keyboard), Some(Action::Queue(true)));
@@ -1138,6 +1220,32 @@ mod tests {
             assert_eq!(resolve("Home", Queue, keyboard), None);
         }
         assert_eq!(resolve("J", Library, Vim), Some(Action::PlaylistMove(false)));
+    }
+
+    #[test]
+    fn the_scales_reference_has_its_own_keys_and_still_plays() {
+        for keyboard in BOTH {
+            for mode in MODES {
+                assert_eq!(resolve("⌘3", mode, keyboard), Some(Action::Scales(true)), "{mode:?}");
+            }
+            assert_eq!(resolve("↓", Scales, keyboard), Some(Action::ScaleStep(true)));
+            assert_eq!(resolve("Enter", Scales, keyboard), Some(Action::ScaleChords));
+            assert_eq!(resolve("⇧←", Scales, keyboard), Some(Action::KeyStep(false)));
+            assert_eq!(resolve("⇧→", Scales, keyboard), Some(Action::KeyStep(true)));
+            assert_eq!(resolve("4", Scales, keyboard), Some(Action::Family(3)));
+            assert_eq!(resolve("5", Scales, keyboard), None);
+            assert_eq!(resolve("Esc", Scales, keyboard), Some(Action::Scales(false)));
+            // Playing works as everywhere; ⇧← only changes the key here.
+            assert_eq!(resolve("Space", Scales, keyboard), Some(Action::Toggle));
+            assert_eq!(resolve("←", Scales, keyboard), Some(Action::Seek(-SEEK)));
+            assert_eq!(resolve("⇧←", Practice, keyboard), Some(Action::Seek(-SEEK)));
+            assert_eq!(resolve("⌘1", Scales, keyboard), Some(Action::SetPractice(false)));
+            // Stems are practice's: digits don't mute here.
+            assert_eq!(resolve("1", Scales, keyboard), Some(Action::Family(0)));
+        }
+        assert_eq!(resolve("j", Scales, Vim), Some(Action::ScaleStep(true)));
+        assert_eq!(resolve("j", Scales, Mac), None);
+        assert_eq!(keys_for(Action::ScaleStep(false), Scales, Vim), ["↑", "k"]);
     }
 
     #[test]

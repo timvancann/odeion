@@ -57,6 +57,8 @@ came to play it.</sub></p>
 - Name sections and drop a marker. Every song comes back as you left it.
 - Export a loop or a section as MP3 or Ogg, slowed and shifted as you play it or as
   recorded, with the stems as you hear them.
+- A scales reference: 27 scales in any key, the one you pick drawn across the neck, the
+  seven-note ones with their seventh chords and where each chord belongs.
 
 ![A song with its stems](docs/screenshots/stems.png)
 
@@ -139,6 +141,9 @@ Odeion stands on these projects:
 - Beat finding follows Böck and Widmer's SuperFlux onset detector and Dan Ellis's
   dynamic-programming beat tracker.
 - The EQ's filters use Robert Bristow-Johnson's Audio EQ Cookbook.
+- The scales reference and its music theory come from
+  [ChordFlow](https://github.com/timvancann/chordflow), my chord practice app;
+  [strum](https://github.com/Peternator7/strum) walks its enums.
 - The default T3 colour scheme takes its greys and blue from
   [T3 Code](https://github.com/pingdotgg/t3code), whose clean look it follows.
 - Icons from [Lucide](https://lucide.dev), fonts
@@ -160,6 +165,7 @@ Odeion stands on these projects:
 [PolyForm Noncommercial 1.0.0](LICENSE): free to use, change and share for any
 noncommercial purpose (personal use, study, teaching, hobby projects, charities). Selling
 Odeion or using it in a commercial product needs the author's permission. The bundled
-fonts and icons keep their own licences, beside them in `assets/`. LAME, built into
-Odeion for MP3, is under the [LGPL](https://www.gnu.org/licenses/lgpl-3.0.html): this
-source lets you build Odeion with another version of it.
+fonts and icons keep their own licences, beside them in `assets/`, and the music theory
+copied from ChordFlow keeps its MIT licence, in `src/theory/LICENSE-ChordFlow`. LAME,
+built into Odeion for MP3, is under the [LGPL](https://www.gnu.org/licenses/lgpl-3.0.html):
+this source lets you build Odeion with another version of it.

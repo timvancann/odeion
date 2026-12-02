@@ -59,6 +59,10 @@ pub struct Theme {
     pub marker: u32,
     /// A stem's level, filled behind its name.
     pub level: u32,
+    /// The scales reference's fretboard: roots filled (`bg` on them), thirds and fifths
+    /// ringed with their degree in it.
+    pub root: u32,
+    pub chord_tone: u32,
     /// Alphas over what they sit on: the loop region, the region of a loop switched off
     /// and its edges, a section, the section in play, the dimming behind sheets.
     pub loop_fill: u8,
@@ -123,6 +127,8 @@ pub fn dark() -> Theme {
         section: 0x5a89e6,
         marker: 0xd86069,
         level: 0x453c2b,
+        root: 0x67d5f5,
+        chord_tone: 0xf08a3c,
         loop_fill: 0x26,
         loop_fill_off: 0x10,
         loop_edge_off: 0x70,
@@ -169,6 +175,8 @@ pub fn light() -> Theme {
         section: 0x1c3891,
         marker: 0x89211e,
         level: 0xdfd7c5,
+        root: 0x0e6a9b,
+        chord_tone: 0xa8500c,
         loop_fill: 0x2e,
         loop_fill_off: 0x12,
         loop_edge_off: 0x70,
@@ -215,6 +223,8 @@ pub fn t3_light() -> Theme {
         section: 0xb98403,
         marker: 0xaf2938,
         level: 0xe6ebf8,
+        root: 0x2350d6,
+        chord_tone: 0x9a6e02,
         loop_fill: 0x2e,
         loop_fill_off: 0x12,
         loop_edge_off: 0x70,
@@ -260,6 +270,8 @@ pub fn t3_dark() -> Theme {
         section: 0xd6b02a,
         marker: 0xd9483f,
         level: 0x1f2a48,
+        root: 0x6b8ff0,
+        chord_tone: 0xd6b02a,
         loop_fill: 0x26,
         loop_fill_off: 0x10,
         loop_edge_off: 0x70,
@@ -686,6 +698,9 @@ mod tests {
             ("section on surface", t.section, t.surface, 3.0),
             ("marker on surface", t.marker, t.surface, 3.0),
             ("marker on loop fill", t.marker, loop_fill, 3.0),
+            ("root on surface", t.root, t.surface, 3.0),
+            ("degree on root", t.bg, t.root, 4.5),
+            ("chord tone on surface", t.chord_tone, t.surface, 4.5),
         ]
     }
 
@@ -723,6 +738,10 @@ mod tests {
                     assert!(told_apart(*x, *y), "{a} and {b} too close in {} {which}", t.name);
                 }
             }
+        }
+        // The fretboard's roots and its thirds and fifths, side by side on the neck.
+        for t in [dark(), light(), t3_dark(), t3_light()] {
+            assert!(told_apart(t.root, t.chord_tone), "root and chord tone too close in {}", t.name);
         }
         // The proposal's own numbers: loop and section in Dark, 20.7 apart.
         assert!((distance(0x67d5f5, 0x5a89e6, None) - 20.7).abs() < 0.1);

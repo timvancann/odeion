@@ -20,6 +20,10 @@ pub struct Session {
     pub selected: Option<PathBuf>,
     /// The practice view was open.
     pub practice: bool,
+    /// The scales reference was open, over the library or practice.
+    pub scales: bool,
+    /// The key and scale the reference showed.
+    pub scale: crate::scales::Saved,
     /// The album view was open, on the album of this song.
     pub album: Option<PathBuf>,
     /// The artist view was open, on the artist of this song.
@@ -69,6 +73,8 @@ mod tests {
             list: vec!["/m/song.mp3".into(), "/m/after.mp3".into()],
             selected: Some("/m/other.mp3".into()),
             practice: true,
+            scales: true,
+            scale: crate::scales::Saved { key: "B♭".into(), scale: "lydian dominant".into() },
             album: None,
             artist: Some("/m/song.mp3".into()),
             playlist: Some("Gig".into()),

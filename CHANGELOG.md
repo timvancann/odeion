@@ -5,6 +5,13 @@ release's notes on GitHub.
 
 ## Unreleased
 
+**New**
+
+- A scales reference, a third view beside Library and Practice (`⌘3`, Esc goes back):
+  pick a key and a family, and see every scale in it with its formula and notes, the
+  one you choose drawn across the neck. The seven-note scales open on their seventh
+  chords, and a click on a chord shows every scale it belongs to. The song plays on.
+
 ## 0.10.1 (2026-11-28)
 
 Edit info, fixed: a cleared field stays cleared, and Enter edits instead of saving.

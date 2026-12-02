@@ -18,7 +18,10 @@ use crate::playlist::Playlist;
 use crate::playlists::Playlists;
 use crate::queue::Queue;
 use crate::regions::{Region, Regions};
+use crate::scales::Scales;
 use crate::session::Session;
+use crate::theory::{chord::Chord, scale::ScaleFamily};
+use strum::IntoEnumIterator;
 use crate::resume::{Resume, Spot};
 use crate::variations::{self, Variation, Variations};
 use crate::scan;
@@ -426,6 +429,13 @@ pub struct Odeion {
     dragging: Option<(Edge, Strip)>,
     /// Practice mode: the practice view instead of the list, with its own keys.
     practice: bool,
+    /// The scales reference is open, over the library or practice (`practice` says
+    /// which, so Esc goes back there).
+    scales_open: bool,
+    /// What the scales reference shows, kept while it's closed.
+    scales: Scales,
+    /// The chord whose sheet is open: where it belongs.
+    chord: Option<Chord>,
     /// The right-click menu, and where it opened.
     menu: Option<(Menu, gpui::Point<Pixels>)>,
     /// The playing song's waveform, once read; read for every song, shown or not.
@@ -707,6 +717,9 @@ impl Odeion {
             pending: None,
             dragging: None,
             practice: false,
+            scales_open: false,
+            scales: Scales::default(),
+            chord: None,
             menu: None,
             wave: None,
             reading: None,
@@ -1918,6 +1931,8 @@ impl Odeion {
             list: self.playlist.list().to_vec(),
             selected: self.selected_path(),
             practice: self.practice,
+            scales: self.scales_open,
+            scale: self.scales.saved(),
             album: self.album.as_ref().map(|t| t.path.clone()),
             artist: self.artist.as_ref().map(|t| t.path.clone()),
             playlist: self.playlist_view.and_then(|i| self.playlists.get(i)).map(|p| p.name.clone()),
@@ -1985,6 +2000,8 @@ impl Odeion {
         self.playlist_view = session.playlist.as_deref().and_then(|name| self.playlists.find(name));
         self.backing_view = session.backing && self.playlist_view.is_none();
         self.practice = session.practice;
+        self.scales_open = session.scales;
+        self.scales = Scales::from_saved(&session.scale);
         self.reindex(session.selected.clone());
         self.scroll.scroll_to_item(self.selected, ScrollStrategy::Center);
         // The reopened song plays on through the list it was started from.
@@ -2233,12 +2250,13 @@ impl Odeion {
             )
     }
 
-    /// The title bar's switch between library and practice mode, centred and large,
-    /// the current mode filled with the accent: they are two different places.
+    /// The title bar's switch between the library, practice and the scales reference,
+    /// centred and large, the current one filled with the accent: they are different
+    /// places.
     fn mode_switch(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let t = t();
         let in_prefs = self.prefs.is_some();
-        let segment = |id: &'static str, icon: &'static str, label: &'static str, on: bool| {
+        let segment = |id: &'static str, icon: &'static str, label: &'static str, on: bool, action: Action| {
             div()
                 .id(id)
                 .h(px(28.))
@@ -2255,13 +2273,13 @@ impl Odeion {
                 .child(ui::icon(icon, 16., if on { t.on_accent } else { t.text_dim }))
                 .child(label)
                 .when(!on, |d| {
-                    d.slow_tooltip(self.tip(format!("{label} mode"), &[Action::Practice])).on_click(cx.listener(
-                        |odeion, _, _, cx| {
+                    d.slow_tooltip(self.tip(format!("{label} mode"), &[action])).on_click(cx.listener(
+                        move |odeion, _, _, cx| {
                             // Not also a click on the title bar.
                             cx.stop_propagation();
                             // Out of the settings page too, into the mode clicked.
                             odeion.close_prefs();
-                            odeion.act(Action::Practice, cx);
+                            odeion.act(action, cx);
                         },
                     ))
                 })
@@ -2274,10 +2292,12 @@ impl Odeion {
                     }))
                 })
         };
+        let (practice, scales) = (self.practice && !self.scales_open, self.scales_open);
         pill()
             .p(px(2.))
-            .child(segment("mode-library", "music", "Library", !self.practice))
-            .child(segment("mode-practice", "audio-waveform", "Practice", self.practice))
+            .child(segment("mode-library", "music", "Library", !practice && !scales, Action::SetPractice(false)))
+            .child(segment("mode-practice", "audio-waveform", "Practice", practice, Action::SetPractice(true)))
+            .child(segment("mode-scales", "guitar", "Scales", scales, Action::Scales(true)))
     }
 
     /// The list's view, in the library's title bar: columns, or grouped by artist.
@@ -2911,7 +2931,7 @@ impl Odeion {
     /// A sidebar entry: the full list (scrolled to its favourites, or to the playing
     /// song), leaving practice, search, and the album or artist view.
     fn go_to(&mut self, place: Place) {
-        (self.practice, self.searching, self.queue_at) = (false, false, None);
+        (self.practice, self.searching, self.queue_at, self.scales_open) = (false, false, None, false);
         self.set_query(String::new());
         match place {
             Place::Library => {}
@@ -3031,14 +3051,17 @@ impl Odeion {
         self.query_before = None;
         self.searching = false;
         self.practice = false;
+        self.scales_open = false;
         self.reindex(keep);
         self.scroll.scroll_to_item(self.selected, ScrollStrategy::Center);
     }
 
-    /// Which keys apply now: practice, searching, or the library.
+    /// Which keys apply now: the queue, the scales, practice, searching, or the library.
     fn mode(&self) -> keys::Mode {
         if self.queue_at.is_some() {
             keys::Mode::Queue
+        } else if self.scales_open {
+            keys::Mode::Scales
         } else if self.practice {
             keys::Mode::Practice
         } else if self.searching {
@@ -3168,6 +3191,13 @@ impl Odeion {
             }
             return cx.notify();
         }
+        // The chord sheet only closes; Space still pauses under it.
+        if self.chord.is_some() && !matches!(k.key.as_str(), "space") {
+            if matches!(k.key.as_str(), "escape" | "enter") {
+                self.chord = None;
+            }
+            return cx.notify();
+        }
         if let Some(name) = &mut self.naming {
             match k.key.as_str() {
                 "enter" => self.name_region(),
@@ -3268,7 +3298,7 @@ impl Odeion {
             Action::QueueFocus => (self.sidebar, self.queue_at) = (true, Some(0)),
             Action::EqSheet => self.toggle_eq_sheet(),
             Action::AddToPlaylist => {
-                let song = match self.practice {
+                let song = match self.practice || self.scales_open {
                     true => self.now.as_ref().map(|n| n.path.clone()),
                     false => self.selected_path(),
                 };
@@ -3277,7 +3307,7 @@ impl Odeion {
                 }
             }
             Action::EditInfo => {
-                let song = match self.practice {
+                let song = match self.practice || self.scales_open {
                     true => self.now.as_ref().map(|n| n.path.clone()),
                     false => self.selected_path(),
                 };
@@ -3362,10 +3392,12 @@ impl Odeion {
             Action::Bottom => self.move_selection(self.rows.len() as isize),
             Action::ToPlaying => self.to_playing(),
             // From practice, search goes back to the library to type.
-            Action::Search if self.practice => (self.practice, self.searching) = (false, true),
+            Action::Search if self.practice || self.scales_open => {
+                (self.practice, self.searching, self.scales_open) = (false, true, false)
+            }
             Action::Search => self.searching = !self.searching,
             // Into the search to type, from practice too; already typing, it stays.
-            Action::Find => (self.practice, self.searching) = (false, true),
+            Action::Find => (self.practice, self.searching, self.scales_open) = (false, true, false),
             // Esc in an album, artist or playlist clears its search first, then leaves it.
             Action::Clear if self.scope().is_some() && !self.query.is_empty() => self.type_query(String::new()),
             Action::Clear | Action::ClearSearch => self.set_query(String::new()),
@@ -3402,8 +3434,9 @@ impl Odeion {
                 self.next_song();
             }
             Action::Shuffle => self.toggle_shuffle(),
-            // In practice the list is hidden, so they mean the playing song, as ⌘N does.
-            Action::Favorite | Action::Album | Action::Artist if self.practice => {
+            // In practice and the scales the list is hidden, so they mean the playing
+            // song, as ⌘N does.
+            Action::Favorite | Action::Album | Action::Artist if self.practice || self.scales_open => {
                 if let Some(song) = self.now.as_ref().map(|n| n.path.clone()) {
                     self.on_song(song, action);
                 }
@@ -3571,10 +3604,29 @@ impl Odeion {
             Action::Practice => {
                 self.practice = !self.practice;
                 self.searching &= !self.practice;
+                self.scales_open = false;
             }
             Action::SetPractice(on) => {
                 self.practice = on;
                 self.searching &= !on;
+                self.scales_open = false;
+            }
+            Action::Scales(open) => {
+                self.scales_open = open;
+                self.searching &= !open;
+                // The queue's keys come first (`mode`), so they'd go on taking the scales'.
+                if open {
+                    self.queue_at = None;
+                }
+                self.chord = None;
+            }
+            Action::ScaleStep(forward) => self.scales.step_scale(forward),
+            Action::ScaleChords => self.scales.select_scale(self.scales.selected),
+            Action::KeyStep(forward) => self.scales.step_key(forward),
+            Action::Family(n) => {
+                if let Some(family) = ScaleFamily::iter().nth(n) {
+                    self.scales.select_family(family);
+                }
             }
             Action::Zoom(factor) => {
                 let most = song.unwrap_or(SPAN).max(Duration::from_secs(1));
@@ -5253,7 +5305,7 @@ impl Odeion {
             .when(!self.searching, |d| d.slow_tooltip(self.tip("Search", &[Action::Find, Action::Search])))
             // Typing goes to the search in the library, so a click there leaves practice.
             .on_click(cx.listener(|odeion, _, _, cx| {
-                (odeion.practice, odeion.searching) = (false, true);
+                (odeion.practice, odeion.searching, odeion.scales_open) = (false, true, false);
                 cx.notify();
             }))
             .child(ui::icon("search", 16., if self.searching { t().accent } else { t().text_dim }))
@@ -5728,6 +5780,7 @@ impl Odeion {
                                 keys::Mode::Search => "Search keys",
                                 keys::Mode::Practice => "Practice keys",
                                 keys::Mode::Queue => "Queue keys",
+                                keys::Mode::Scales => "Scales keys",
                             }))
                             .child(
                                 div()
@@ -6810,7 +6863,7 @@ impl Odeion {
 
     /// Shows playlist `i` in the list, leaving practice, search and other views.
     fn open_playlist(&mut self, i: usize) {
-        (self.practice, self.searching, self.queue_at) = (false, false, None);
+        (self.practice, self.searching, self.queue_at, self.scales_open) = (false, false, None, false);
         self.set_query(String::new());
         (self.playlist_view, self.playlist_sort) = (Some(i), None);
         self.rebuild_rows();
@@ -9496,6 +9549,456 @@ fn edge_grips(
         })
 }
 
+/// How much of the neck the scales reference draws: the twelfth fret's double inlay
+/// sits well inside it.
+const FRETS: usize = 14;
+const STRINGS: usize = 6;
+const STRING_GAP: f32 = 32.;
+/// Left of the nut, room for the open strings' dots; above, for the fret numbers.
+const BOARD_LEFT: f32 = 44.;
+const BOARD_TOP: f32 = 26.;
+const DOT: f32 = 12.5;
+/// A fret's width follows the room there is, between these.
+const FRET_MIN: f32 = 34.;
+const FRET_MAX: f32 = 58.;
+
+/// Where a fret's middle is, and a string, on the scales reference's board.
+fn fret_x(fret: usize, fret_w: f32) -> f32 {
+    if fret == 0 { BOARD_LEFT - DOT - 8. } else { BOARD_LEFT + fret_w * (fret as f32 - 0.5) }
+}
+
+fn string_y(string: usize) -> f32 {
+    BOARD_TOP + STRING_GAP * string as f32
+}
+
+/// The scale drawn across a standard-tuned neck, each note with its degree: roots
+/// filled, thirds and fifths ringed. `theory::fretboard` says where every dot goes.
+fn fretboard(scale: &crate::theory::scale::Scale, fret_w: f32) -> Div {
+    let t = t();
+    let right = BOARD_LEFT + fret_w * FRETS as f32;
+    let bottom = string_y(STRINGS - 1);
+    let inlays = [3, 5, 7, 9, 12];
+    let board = canvas(
+        |_, _, _| (),
+        move |bounds, _, window, _| {
+            let t = ui::t();
+            let at = |x: f32, y: f32, w: f32, h: f32| {
+                Bounds::new(point(bounds.origin.x + px(x), bounds.origin.y + px(y)), size(px(w), px(h)))
+            };
+            // The nut thicker and lighter, as it looks.
+            for fret in 0..=FRETS {
+                let x = BOARD_LEFT + fret_w * fret as f32;
+                let (w, c) = if fret == 0 { (3., t.text_dim) } else { (1., t.track) };
+                window.paint_quad(fill(at(x, BOARD_TOP, w, bottom - BOARD_TOP), rgb(c)));
+            }
+            // Strings thickening toward the low E.
+            for string in 0..STRINGS {
+                let thick = 0.8 + string as f32 * 0.28;
+                window.paint_quad(fill(at(BOARD_LEFT, string_y(string), right - BOARD_LEFT, thick), rgb(t.track)));
+            }
+            // Inlays under the board, the twelfth doubled.
+            let mut dot = |x: f32| {
+                window.paint_quad(fill(at(x - 3., bottom + 14., 6., 6.), rgb(t.track)).corner_radii(px(3.)));
+            };
+            for fret in inlays {
+                let x = fret_x(fret, fret_w);
+                if fret == 12 {
+                    dot(x - 5.5);
+                    dot(x + 5.5);
+                } else {
+                    dot(x);
+                }
+            }
+        },
+    )
+    .absolute()
+    .size_full();
+    let numbers = inlays.into_iter().map(move |fret| {
+        div()
+            .absolute()
+            .left(px(fret_x(fret, fret_w) - 12.))
+            .top(px(BOARD_TOP - DOT - 16.))
+            .w(px(24.))
+            .flex()
+            .justify_center()
+            .font_family(MONO)
+            .text_size(px(10.))
+            .text_color(rgb(t.text_disabled))
+            .child(fret.to_string())
+    });
+    let dots = crate::theory::fretboard::positions(scale, FRETS).into_iter().map(move |p| {
+        let (bg, ring, text) = if p.degree == "R" {
+            (rgb(t.root), rgb(t.root), t.bg)
+        } else if p.is_third_or_fifth {
+            (tint(t.chord_tone, 0x2a), rgb(t.chord_tone), t.chord_tone)
+        } else {
+            (rgb(t.raised), rgb(t.track), t.text_dim)
+        };
+        div()
+            .absolute()
+            .left(px(fret_x(p.fret, fret_w) - DOT))
+            .top(px(string_y(p.string) - DOT))
+            .size(px(DOT * 2.))
+            .rounded_full()
+            .bg(bg)
+            .border_1()
+            .border_color(ring)
+            .flex()
+            .items_center()
+            .justify_center()
+            .font_family(MONO)
+            .text_size(px(10.5))
+            .text_color(rgb(text))
+            .child(p.degree)
+    });
+    div()
+        .relative()
+        .flex_none()
+        .w(px(right + 16.))
+        .h(px(bottom + 28.))
+        .child(board)
+        .children(numbers)
+        .children(dots)
+}
+
+/// A small label in capitals over or before what it names, as the reference's headings.
+fn heading(text: &'static str) -> Div {
+    div().flex_none().text_xs().text_color(rgb(t().text_dim)).child(text.to_uppercase())
+}
+
+impl Odeion {
+    /// The scales reference (⌘3): the key, the family, the drawn scale on the neck,
+    /// every scale of the family with its formula and notes, and the legend. `width` is
+    /// the room it has, so the board fits beside an open sidebar.
+    fn render_scales(&self, width: f32, cx: &mut Context<Self>) -> impl IntoElement {
+        use crate::theory::{note::practical_keys, quality::Quality};
+        let t = t();
+        let s = self.scales;
+        let fret_w = ((width - BOARD_LEFT - 40.) / FRETS as f32).clamp(FRET_MIN, FRET_MAX);
+
+        let keys = practical_keys().into_iter().enumerate().map(|(i, key)| {
+            let on = key == s.root;
+            div()
+                .id(("scale-key", i))
+                .h(px(32.))
+                .min_w(px(42.))
+                .px_2()
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded_md()
+                .font_family(MONO)
+                .text_sm()
+                .text_color(rgb(if on { t.accent_text } else { t.text }))
+                .map(|d| lit_cues(d, on))
+                .when(!on, |d| d.bg(rgb(t.raised)).cursor_pointer().hover(|d| d.bg(rgb(t.hover))))
+                .tooltip(self.tip(format!("In {key}"), &[Action::KeyStep(false), Action::KeyStep(true)]))
+                .on_click(cx.listener(move |odeion, _, _, cx| {
+                    odeion.scales.root = key;
+                    cx.notify();
+                }))
+                .child(key.to_string())
+        });
+
+        // A tab bar: the open family underlined.
+        let tabs = ScaleFamily::iter().enumerate().map(|(i, family)| {
+            let on = family == s.family;
+            div()
+                .id(("scale-family", i))
+                .h(px(36.))
+                .px_3()
+                .flex()
+                .items_center()
+                .border_b_2()
+                .border_color(if on { rgb(t.accent) } else { gpui::transparent_black().into() })
+                .text_color(rgb(if on { t.accent_text } else { t.text_dim }))
+                .when(on, |d| d.font_weight(gpui::FontWeight::MEDIUM))
+                .when(!on, |d| d.cursor_pointer().hover(|d| d.text_color(rgb(t.text))))
+                .tooltip(self.tip(family.display_name(), &[Action::Family(i)]))
+                .on_click(cx.listener(move |odeion, _, _, cx| {
+                    odeion.scales.select_family(family);
+                    cx.notify();
+                }))
+                .child(family.display_name())
+        });
+
+        const NAME: f32 = 220.;
+        const FORMULA: f32 = 300.;
+        let rows = crate::scales::rows(s.family, s.root).into_iter().enumerate().map(|(i, row)| {
+            let drawn = row.scale == s.selected;
+            let open = drawn && s.open;
+            let scale = row.scale;
+            let line = div()
+                .id(("scale-row", i))
+                .h(px(44.))
+                .px_2()
+                .flex()
+                .items_center()
+                .rounded_md()
+                .cursor_pointer()
+                .map(|d| selected_cues(d, drawn))
+                .when(!drawn, |d| d.hover(|d| d.bg(rgb(t.hover))))
+                .tooltip(self.tip(
+                    if open { "Close its chords" } else { "Draw it on the neck and show its chords" },
+                    &[Action::ScaleChords],
+                ))
+                .on_click(cx.listener(move |odeion, _, _, cx| {
+                    odeion.scales.select_scale(scale);
+                    cx.notify();
+                }))
+                .child(div().w(px(28.)).flex_none().child(ui::icon(
+                    if open { "chevron-down" } else { "chevron-right" },
+                    14.,
+                    t.text_dim,
+                )))
+                .child(
+                    div()
+                        .w(px(NAME))
+                        .flex_none()
+                        .text_color(rgb(t.text))
+                        .when(drawn, |d| d.font_weight(gpui::FontWeight::MEDIUM))
+                        .child(row.name),
+                )
+                .child(
+                    div()
+                        .w(px(FORMULA))
+                        .flex_none()
+                        .flex()
+                        .gap_3()
+                        .font_family(MONO)
+                        .text_sm()
+                        .text_color(rgb(t.text_dim))
+                        .children(row.formula.iter().map(|d| d.to_string())),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .gap_3()
+                        .font_family(MONO)
+                        .text_sm()
+                        .text_color(rgb(t.accent_text))
+                        .children(row.notes.clone()),
+                );
+            let chords = open.then(|| {
+                let inner = div().pl(px(28. + 8.)).pb_3().pt_1().flex().flex_wrap().gap_2();
+                match row.sevenths.clone() {
+                    None => inner
+                        .text_sm()
+                        .text_color(rgb(t.text_dim))
+                        .child("No seventh chords: this scale doesn't have seven notes."),
+                    Some(sevenths) => inner.children(sevenths.into_iter().enumerate().map(|(n, chord)| {
+                        div()
+                            .id(("scale-chord", n))
+                            .h(px(32.))
+                            .px_3()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .rounded_md()
+                            .bg(rgb(t.raised))
+                            .cursor_pointer()
+                            .hover(|d| d.bg(rgb(t.hover)))
+                            .tooltip(self.tip(format!("Where {chord} belongs"), &[]))
+                            .on_click(cx.listener(move |odeion, _, _, cx| {
+                                odeion.chord = Some(chord);
+                                cx.notify();
+                            }))
+                            .child(
+                                div()
+                                    .font_family(MONO)
+                                    .text_xs()
+                                    .text_color(rgb(t.text_dim))
+                                    .child(crate::theory::roman::roman_numeral(n, chord.quality).unwrap_or_default()),
+                            )
+                            .child(div().font_family(MONO).text_sm().text_color(rgb(t.text)).child(chord.to_string()))
+                    })),
+                }
+            });
+            div().flex().flex_col().child(line).children(chords)
+        });
+
+        let qualities = Quality::iter().map(|q| {
+            div()
+                .flex()
+                .gap_2()
+                .child(div().font_family(MONO).text_color(rgb(t.accent_text)).child(format!("C{}", q.symbol())))
+                .child(div().text_color(rgb(t.text_dim)).child(q.name().to_lowercase()))
+        });
+        let degrees = [
+            ("R", "the root"),
+            ("2", "a major second above it"),
+            ("♭3", "flattened, a semitone down"),
+            ("♯4", "sharpened, a semitone up"),
+            ("♭♭7", "flattened twice"),
+        ]
+        .map(|(d, what)| {
+            div()
+                .flex()
+                .gap_2()
+                .child(div().font_family(MONO).text_color(rgb(t.accent_text)).child(d))
+                .child(div().text_color(rgb(t.text_dim)).child(what))
+        });
+        let neck = [(t.root, "root"), (t.chord_tone, "third or fifth"), (t.track, "another degree of the scale")]
+            .map(|(c, what)| {
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(div().size(px(10.)).rounded_full().bg(rgb(c)))
+                    .child(div().text_color(rgb(t.text_dim)).child(what))
+            });
+        let legend = |title: &'static str, entries: Vec<Div>| {
+            div()
+                .flex()
+                .gap_4()
+                .child(heading(title).w(px(80.)).pt(px(2.)))
+                .child(div().flex_1().flex().flex_wrap().gap_x_5().gap_y_2().text_sm().children(entries))
+        };
+
+        // The key, the family, the board and the table's header stay; the rows and the
+        // legend scroll under them.
+        div()
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .gap_5()
+            .p_5()
+            .rounded_lg()
+            .bg(rgb(t.surface))
+            .child(
+                div()
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .gap_4()
+                    .child(heading("Key"))
+                    .child(div().flex().flex_wrap().gap_2().children(keys)),
+            )
+            .child(div().flex_none().flex().border_b_1().border_color(rgb(t.border)).children(tabs))
+            .child(
+                div()
+                    .flex_none()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_3()
+                            .child(heading("Fretboard"))
+                            .child(div().font_family(MONO).text_color(rgb(t.accent_text)).child(s.scale().to_string())),
+                    )
+                    // In a narrow window the high frets scroll into view sideways.
+                    .child(div().id("neck").w_full().overflow_x_scroll().child(fretboard(&s.scale(), fret_w))),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .flex_col()
+                    .child(
+                        div()
+                            .flex_none()
+                            .h(px(32.))
+                            .px_2()
+                            .flex()
+                            .items_center()
+                            .border_b_1()
+                            .border_color(rgb(t.border))
+                            .child(div().w(px(28.)).flex_none())
+                            .child(heading("Scale").w(px(NAME)))
+                            .child(heading("Formula").w(px(FORMULA)))
+                            .child(div().flex_none().text_xs().text_color(rgb(t.text_dim)).child(format!("NOTES IN {}", s.root))),
+                    )
+                    .child(
+                        div()
+                            .id("scales")
+                            .flex_1()
+                            .min_h_0()
+                            .overflow_y_scroll()
+                            .flex()
+                            .flex_col()
+                            .gap_5()
+                            .child(div().flex().flex_col().children(rows))
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .gap_3()
+                                    .pt_3()
+                                    .border_t_1()
+                                    .border_color(rgb(t.border))
+                                    .child(legend("Neck", neck.into_iter().collect()))
+                                    .child(legend("Chords", qualities.collect()))
+                                    .child(legend("Degrees", degrees.into_iter().collect())),
+                            ),
+                    ),
+            )
+    }
+
+    /// Where a chord from the reference belongs: its notes, and every scale it's the
+    /// seventh chord of a degree of, by family. Esc, Enter or a click outside close it.
+    fn render_chord(&self, chord: Chord, cx: &mut Context<Self>) -> impl IntoElement {
+        let t = t();
+        let notes: Vec<String> = chord.notes().iter().map(|n| n.to_string()).collect();
+        let groups = crate::scales::appears_as(&chord).into_iter().map(|(family, degrees)| {
+            div()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .child(heading(family.display_name()).pb_1())
+                .children(degrees.into_iter().map(|d| {
+                    div()
+                        .flex()
+                        .gap_3()
+                        .text_sm()
+                        .child(div().w(px(40.)).font_family(MONO).text_color(rgb(t.accent_text)).child(d.numeral))
+                        .child(div().text_color(rgb(t.text)).child(format!("of {}", d.scale)))
+                }))
+        });
+        overlay("chord-sheet")
+            .on_click(cx.listener(|odeion, _, _, cx| {
+                odeion.chord = None;
+                cx.notify();
+            }))
+            .child(
+                div()
+                    .id("chord")
+                    .w(px(420.))
+                    .max_h(relative(0.8))
+                    .overflow_y_scroll()
+                    .flex()
+                    .flex_col()
+                    .gap_4()
+                    .p_5()
+                    .rounded_lg()
+                    .bg(rgb(t.surface))
+                    .border_1()
+                    .border_color(rgb(t.border))
+                    // A click inside the sheet is not a click outside it.
+                    .on_click(|_, _, cx| cx.stop_propagation())
+                    .child(self.sheet_header(
+                        "guitar",
+                        &format!("{chord}, {}", chord.quality.name().to_lowercase()),
+                        self.button("chord-close", "x", "Close", &[], false, cx, |odeion, _, _| odeion.chord = None),
+                    ))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_4()
+                            .child(heading("Notes"))
+                            .child(div().flex().gap_3().font_family(MONO).text_color(rgb(t.accent_text)).children(notes)),
+                    )
+                    .child(heading("Appears as"))
+                    .children(groups),
+            )
+    }
+}
+
 /// A dimmed layer over the whole window, holding a sheet in its middle.
 fn overlay(id: &'static str) -> Stateful<Div> {
     div()
@@ -9653,9 +10156,12 @@ impl Render for Odeion {
         // Between frames the smoothed playhead can run a moment past the loop's end,
         // where the audio has already jumped back; draw it where the music is.
         let at = self.audio.looping.drawn(at, playing);
-        if self.practice && playing {
+        if self.practice && !self.scales_open && playing {
             window.request_animation_frame();
         }
+        // The room the scales reference has: the window, less the sidebar and padding.
+        let sidebar = if self.sidebar { 260. } else { 44. };
+        let scales_width = f32::from(window.viewport_size().width) - sidebar - 76.;
         // Any scroll shows the scrollbar for a moment.
         if let Some((_, _, offset)) = self.list_extent()
             && offset != self.seen_offset
@@ -9796,7 +10302,7 @@ impl Render for Odeion {
                     .when_some(self.updated.as_ref().map(|(v, _)| v.clone()), |d, version| {
                         d.child(self.restart_button(&version, cx))
                     })
-                    .when(!self.practice, |d| d.child(self.list_switch(cx)))
+                    .when(!self.practice && !self.scales_open, |d| d.child(self.list_switch(cx)))
                     .child(self.tool("eq", "sliders-vertical", "EQ", Action::EqSheet, !self.settings.eq.flat(), cx))
                     .child(self.tool("keys", "keyboard", "Every key", Action::Help, self.help, cx))
                     .child(self.tool("settings", "settings-2", "Settings", Action::Settings, self.prefs.is_some(), cx)),
@@ -9821,8 +10327,9 @@ impl Render for Odeion {
                             .flex_col()
                             .gap_3()
                             .child(self.render_search(cx))
-                            .when(self.practice, |d| d.child(self.render_practice(at, cx)))
-                            .when(!self.practice, |d| {
+                            .when(self.scales_open, |d| d.child(self.render_scales(scales_width, cx)))
+                            .when(self.practice && !self.scales_open, |d| d.child(self.render_practice(at, cx)))
+                            .when(!self.practice && !self.scales_open, |d| {
                                 d.children(self.album.as_ref().map(|of| self.render_album(of, cx).into_any_element()))
                                     .children(
                                         self.playlist_view
@@ -9901,6 +10408,7 @@ impl Render for Odeion {
             .children(self.naming.clone().map(|name| self.render_naming(name, cx)))
             .children(self.trainer_sheet.map(|at| self.render_trainer_sheet(at, cx)))
             .children(self.export_sheet.as_ref().map(|sheet| self.render_export_sheet(sheet, cx)))
+            .children(self.chord.map(|chord| self.render_chord(chord, cx)))
             .children(self.eq_sheet.map(|at| self.render_eq_sheet(at, cx)))
             .children(self.add_to.as_ref().map(|p| self.render_picker(p, cx)))
             .children(self.info.as_ref().map(|sheet| self.render_info_sheet(sheet, cx)))

@@ -3878,6 +3878,7 @@ dependencies = [
  "serde_json",
  "signalsmith-stretch",
  "souvlaki",
+ "strum",
  "symphonia",
  "ureq",
  "vorbis_rs",

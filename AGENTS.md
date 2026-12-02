@@ -137,6 +137,14 @@ and draws:
 - `regions.rs`: sections (still "regions" in the code and `regions.json`): named
   stretches per recording, in order; renaming the same stretch, dragging an edge,
   which one is current, next and previous, removal.
+- `scales.rs`: the scales reference (plan 07): which key, family and scale it shows,
+  whether the drawn scale's row is open on its seventh chords, the table's rows as
+  text, and where a chord belongs (`appears_as`). Kept in `session.json` by name.
+- `theory/`: the music theory under it, copied from ChordFlow's
+  `chordflow_music_theory` (Tim's, MIT) rather than depended on: notes spelled per key,
+  intervals, chord qualities in common notation (Cmaj7, Cm7♭5; Tim's choice over
+  ChordFlow's C△7), the 27 scales of the Scales poster with its formulas as tests, and
+  where a scale falls on a standard-tuned neck.
 - `media.rs`: the media keys and Now Playing via souvlaki. macOS sends media keys to the
   app that last reported a song, not as key presses, so this is the only way in.
 - `tags.rs`: Edit info (plan 04; Tim, 2026-11-27, "into the files of course"): the
@@ -182,7 +190,8 @@ and draws:
   or "" (`Theme::saved`, `is_own`). Installed Zed themes are editor themes
   (experimental): only their surfaces, text and an accent that shows and stands apart
   from the practice marks; loop, sections, marker, playhead and waveform always come
-  from Gold's palette of the same lightness. Tests hold every palette of Odeion's own to
+  from Gold's palette of the same lightness, as do the fretboard's `root` and
+  `chord_tone`. Tests hold every palette of Odeion's own to
   the contrast minimums (body text 7:1, dim 4.5:1, marks 3:1) and its marks apart with
   red-green colour blindness. `view.rs` only reads roles.
 
@@ -250,10 +259,15 @@ add a key to both or they fail.
 - **Modes, like vim**: the library (finding and playing songs; Odeion opens here unless
   it was left in practice), search inside it, and practice (the practice view; the mode
   *is* the view). Tab or ⌘2 enters practice, Esc, Tab or ⌘1 leaves (Vim's `p` both); the title bar's
-  Library / Practice switch does the same. The mouse's back button (or the swipe some
-  mice send) is Esc everywhere, run through the same key handler, so it closes a menu or
-  sheet, leaves search, an album, artist or playlist, and practice (Tim, 2026-11-10;
-  heard on the window, since menus and sheets occlude the views). Typing on the ⌘? sheet finds keys
+  Library / Practice / Scales switch does the same. ⌘3 opens the scales reference
+  (`Mode::Scales`) over the library or practice, the song playing on; Esc goes back to
+  whichever it was. There ↑ ↓ (Vim `j k`) pick the scale, Enter opens its chords, ⇧← ⇧→
+  the key (taken before `anywhere`, so ⇧← seeks everywhere else) and `1`–`4` the
+  family; a chord's click opens a sheet of where it belongs, without sound. The mouse's
+  back button (or the swipe some mice send) is Esc everywhere, run through the same key
+  handler, so it closes a menu or sheet, leaves search, an album, artist or playlist,
+  practice and the scales (Tim, 2026-11-10; heard on the window, since menus and sheets
+  occlude the views). Typing on the ⌘? sheet finds keys
   (`keys::found`). The ⌘? sheet and every tooltip show the
   current mode's keys. There is no hint bar at the bottom (removed 2026-10-08, the
   buttons' tooltips say the keys); messages ("queued, 3rd") show for a few seconds on
@@ -646,8 +660,8 @@ volume, speed, pitch, undo, loop extras, bars and notes) is the current directio
 (modes, keymap, right-click menus), 2 (volume, stem levels, output), 3 (speed and the
 trainer) and 4 (pitch) are built; step 7 (bars) was dropped by Tim's choice; 5 (undo),
 6 (lead-in and channel) and 8 (notes) remain. **Plan 04** (Edit info, tags written into
-the files), **plan 05** (the sort order) and **plan 06** (settings in sections) are
-built.
+the files), **plan 05** (the sort order), **plan 06** (settings in sections) and
+**plan 07** (the scales reference from ChordFlow) are built.
 
 ## Possible features
 
