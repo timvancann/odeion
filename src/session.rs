@@ -49,15 +49,9 @@ impl Session {
         crate::state::load_json(file)
     }
 
-    /// Saves through a temp file and a rename, so a crash can't leave half a file.
+    /// Saves through `state::write`, so not while a newer Odeion holds the data folder.
     pub fn store(&self, file: &Path) -> std::io::Result<()> {
-        if let Some(dir) = file.parent() {
-            std::fs::create_dir_all(dir)?;
-        }
-        let json = serde_json::to_vec_pretty(self).map_err(std::io::Error::other)?;
-        let tmp = file.with_extension("json.tmp");
-        std::fs::write(&tmp, json)?;
-        std::fs::rename(&tmp, file)
+        crate::state::write(file, &serde_json::to_vec_pretty(self).map_err(std::io::Error::other)?)
     }
 }
 

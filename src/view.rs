@@ -820,6 +820,9 @@ impl Odeion {
         if let Some(note) = empty::set_aside(&aside) {
             odeion.message = Some((note, true));
         }
+        if let Some(newer) = state::held() {
+            odeion.message = Some((empty::held(state::VERSION, newer), true));
+        }
         odeion.rescan();
         odeion
     }

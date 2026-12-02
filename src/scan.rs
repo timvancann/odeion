@@ -336,14 +336,8 @@ pub fn load_cache(path: &Path) -> Vec<Track> {
 }
 
 pub fn save_cache(path: &Path, tracks: &[Track]) {
-    if let Some(dir) = path.parent() {
-        let _ = std::fs::create_dir_all(dir);
-    }
     if let Ok(json) = serde_json::to_vec(tracks) {
-        let tmp = path.with_extension("tmp");
-        if std::fs::write(&tmp, json).is_ok() {
-            let _ = std::fs::rename(tmp, path);
-        }
+        let _ = crate::state::write(path, &json);
     }
 }
 

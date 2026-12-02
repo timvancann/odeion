@@ -272,6 +272,11 @@ pub fn set_aside(kept: &[String]) -> Option<String> {
     })
 }
 
+/// The message when a newer Odeion saved the settings, so this older one saves nothing.
+pub fn held(own: &str, newer: &str) -> String {
+    format!("Odeion {newer} saved these settings and this is {own}, so nothing you change will be kept: update Odeion")
+}
+
 /// The message for a song that didn't open.
 pub fn cant_play(title: &str, error: &str) -> String {
     format!("couldn't play {title}: {error}")

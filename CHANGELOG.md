@@ -11,6 +11,9 @@ release's notes on GitHub.
   pick a key and a family, and see every scale in it with its formula and notes, the
   one you choose drawn across the neck. The seven-note scales open on their seventh
   chords, and a click on a chord shows every scale it belongs to. The song plays on.
+- Opening an older Odeion after this one no longer loses settings it doesn't know
+  about, such as backing-track folders or the sort order. It says it's older and keeps
+  nothing you change until you update.
 
 ## 0.10.1 (2026-11-28)
 

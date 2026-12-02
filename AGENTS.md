@@ -180,6 +180,11 @@ and draws:
   when it opens, so a save never overwrites what it held. Quitting (⌘Q or closing the
   window) is held back when saving fails, the error showing; another quit within 10 s
   (`QUIT_AGAIN`) goes ahead. A session that failed to save is tried again.
+  `settings.json` records the Odeion that saved it (`version`); an older one opening it
+  writes nothing to the data folder that run (`state::held`) and says so, since an older
+  build drops every field it doesn't know (Tim, 2026-12-02: a 0.2.1 build lost 0.10's
+  backing-track folders, sort order and stem mutes). Every file of Odeion's is saved
+  through `state::write`, which holds that line; a new file must be too.
 - `theme.rs`: colours by role (`bg`, `selection`, `accent_text`, `loops`, `marker`...).
   Two schemes of Odeion's own, each a Light and a Dark picked by Appearance: Auto
   (follows macOS live), Light or Dark; Auto is the default. **T3**, the default for new

@@ -115,9 +115,8 @@ pub fn cached(path: &Path, size: u64, modified: u64, dir: &Path) -> Result<Beats
         beats: beats.times.iter().map(|t| t.as_micros() as u64).collect(),
     };
     // A cache that can't be written only costs time on the next play.
-    let _ = std::fs::create_dir_all(dir);
     if let Ok(json) = serde_json::to_vec(&entry) {
-        let _ = std::fs::write(&file, json);
+        let _ = crate::state::write(&file, &json);
     }
     Ok(beats)
 }

@@ -41,6 +41,40 @@ pub fn take_set_aside() -> Vec<PathBuf> {
     SET_ASIDE.lock().map(|mut list| std::mem::take(&mut *list)).unwrap_or_default()
 }
 
+/// This build's version, the one `Settings` records when it saves.
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// The newer Odeion that last saved the settings, when this one is older. Then nothing
+/// is written to the data folder this run: an older build drops what it doesn't know
+/// from every file it saves (0.2.1 lost 0.10's backing-track folders that way).
+static HELD: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+/// Whether settings saved by `saved_by` are from a newer Odeion than `own`.
+pub fn from_newer(own: &str, saved_by: &str) -> bool {
+    crate::update::newer(own, saved_by)
+}
+
+/// The newer version holding the data folder, if one does.
+pub fn held() -> Option<&'static str> {
+    HELD.get().map(String::as_str)
+}
+
+/// Writes one of Odeion's files through a temp file and a rename, so a crash can't leave
+/// half a file. While a newer Odeion holds the data folder (`held`) it writes nothing.
+pub fn write(file: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    if held().is_some() {
+        return Ok(());
+    }
+    if let Some(dir) = file.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let mut tmp = file.as_os_str().to_owned();
+    tmp.push(".tmp");
+    let tmp = PathBuf::from(tmp);
+    std::fs::write(&tmp, bytes)?;
+    std::fs::rename(&tmp, file)
+}
+
 
 fn home() -> PathBuf {
     PathBuf::from(std::env::var_os("HOME").unwrap_or_default())
@@ -153,6 +187,9 @@ pub struct Settings {
     /// What the export sheet was left saying, and the folder last exported to.
     pub export: crate::export::Choices,
     pub export_folder: Option<PathBuf>,
+    /// The Odeion that saved these settings (missing before 0.11, read as this build's):
+    /// one older than that saves nothing (`held`). Always this build's once loaded.
+    pub version: String,
 }
 
 /// How the list shows songs: artist, title and album in columns (a repeated artist
@@ -195,6 +232,7 @@ impl Default for Settings {
             eq_presets: Vec::new(),
             export: Default::default(),
             export_folder: None,
+            version: VERSION.to_string(),
         }
     }
 }
@@ -243,18 +281,16 @@ impl Settings {
         if settings.theme == "Gold" {
             settings.theme.clear();
         }
+        if from_newer(VERSION, &settings.version) {
+            let _ = HELD.set(std::mem::take(&mut settings.version));
+        }
+        settings.version = VERSION.to_string();
         settings
     }
 
-    /// Saves through a temp file and a rename, so a crash can't leave half a file.
+    /// Saves through `write`, so not while a newer Odeion holds the data folder.
     pub fn save(&self, file: &Path) -> std::io::Result<()> {
-        if let Some(dir) = file.parent() {
-            std::fs::create_dir_all(dir)?;
-        }
-        let json = serde_json::to_vec_pretty(self).map_err(std::io::Error::other)?;
-        let tmp = file.with_extension("json.tmp");
-        std::fs::write(&tmp, json)?;
-        std::fs::rename(&tmp, file)
+        write(file, &serde_json::to_vec_pretty(self).map_err(std::io::Error::other)?)
     }
 }
 
@@ -282,15 +318,9 @@ impl Favorites {
         Favorites(load_json(file))
     }
 
-    /// Saves through a temp file and a rename, so a crash can't leave half a file.
+    /// Saves through `write`, so not while a newer Odeion holds the data folder.
     pub fn store(&self, file: &Path) -> std::io::Result<()> {
-        if let Some(dir) = file.parent() {
-            std::fs::create_dir_all(dir)?;
-        }
-        let json = serde_json::to_vec(&self.0).map_err(std::io::Error::other)?;
-        let tmp = file.with_extension("json.tmp");
-        std::fs::write(&tmp, json)?;
-        std::fs::rename(&tmp, file)
+        write(file, &serde_json::to_vec(&self.0).map_err(std::io::Error::other)?)
     }
 }
 
@@ -390,9 +420,13 @@ mod tests {
             eq_presets: vec![crate::eq::Preset { name: "Desk".into(), preamp: 0, bands: [1; 10] }],
             export: crate::export::Choices { speed: false, format: crate::export::Format::Ogg, ..Default::default() },
             export_folder: Some("/exports".into()),
+            version: VERSION.into(),
         };
         s.save(&file).unwrap();
         assert_eq!(Settings::load(&file), s);
+        // The file says which Odeion saved it, for an older one to leave it alone.
+        let saved: serde_json::Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        assert_eq!(saved["version"], VERSION);
         std::fs::write(&file, br#"{"theme": "Tokyo Night"}"#).unwrap();
         // No folder until one is added: odeion starts empty.
         assert!(Settings::load(&file).folders.is_empty());
@@ -404,6 +438,19 @@ mod tests {
         assert_eq!(Settings::load(&file).list, ListView::Columns);
         assert!(Settings::load(&file).eq.flat());
         let _ = std::fs::remove_file(&file);
+    }
+
+    // Loading settings from a newer Odeion would hold this whole test run's writes, so
+    // the rule is checked on its own.
+    #[test]
+    fn only_settings_from_a_newer_odeion_hold_the_data_folder() {
+        assert!(from_newer("0.10.1", "0.11.0"));
+        assert!(from_newer("0.2.1", "0.10.1"));
+        assert!(!from_newer("0.11.0", "0.11.0"));
+        assert!(!from_newer("0.11.0", "0.10.1"));
+        // Files from before the version was kept.
+        assert!(!from_newer("0.11.0", ""));
+        assert!(held().is_none());
     }
 
     #[test]
