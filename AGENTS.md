@@ -35,7 +35,7 @@ too:
   change a user would notice gets a line under `## Unreleased` in the same commit, in
   the user's words: what they can do now or what no longer goes wrong, never the code.
   New and Fixed apart. `docs/releasing.md` renames the section when releasing.
-- Screenshots in `docs/screenshots/` (`library.png`, `stems.png`) are Tim's to take.
+- Screenshots in `docs/screenshots/` (`library.png`, `stems.png`, `scales.png`) are Tim's to take.
 - Bundled assets need a licence that allows it, with the licence file beside them
   (the fonts' OFL; Lucide's ISC for the icons).
 

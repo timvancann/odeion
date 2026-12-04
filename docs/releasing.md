@@ -6,7 +6,11 @@
    `Cargo.lock` follows, rename `## Unreleased` in `CHANGELOG.md` to the version and
    the day (`## 0.2.0 (2026-11-08)`) with a new, empty `## Unreleased` above it, and
    commit. `Cargo.toml` is the only place the
-   version lives: the bundle script writes it into the app's Info.plist.
+   version lives: the bundle script writes it into the app's Info.plist. A screenshot
+   in the section links to the file at the release's tag
+   (`raw.githubusercontent.com/timvancann/odeion/v0.2.0/docs/screenshots/…`), so it
+   keeps showing that release even after the screenshot changes: check that its tag is
+   the version you're releasing.
 2. Tag it and push the tag:
 
    ```sh

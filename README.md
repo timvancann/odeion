@@ -62,6 +62,8 @@ came to play it.</sub></p>
 
 ![A song with its stems](docs/screenshots/stems.png)
 
+![The scales reference](docs/screenshots/scales.png)
+
 **Everywhere**
 
 - Keyboard first (Mac or Vim keys), every key also a button. `⌘?` lists them all.
