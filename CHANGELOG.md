@@ -5,6 +5,10 @@ release's notes on GitHub.
 
 ## Unreleased
 
+## 0.11.0 (2026-12-04)
+
+Scales at hand while you practise, and settings that survive opening an older Odeion.
+
 **New**
 
 - A scales reference, a third view beside Library and Practice (`⌘3`, Esc goes back):
