@@ -58,6 +58,8 @@ came to play it.</sub></p>
   and Loop on either side.
 - Switch recordings and jump to named sections from the left sidebar.
   Fit the loop to the waveform and adjust each stem on its own slider.
+- Start with the whole song in view and Follow off. When you reopen Odeion,
+  it remembers the zoom, where you were looking and whether Follow was on.
 - Drag across the waveform to loop a part, gapless.
 - Slow down or change key without the other changing, plus a speed trainer.
 - Drop in stems ([Moises](https://moises.ai) or any splitter) or a backing track; Odeion

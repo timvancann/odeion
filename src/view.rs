@@ -70,8 +70,6 @@ const ROW: f32 = 58.;
 /// The transparent title bar's height, where the traffic lights sit.
 const TITLEBAR: f32 = 40.;
 const SEEK: f64 = 5.0;
-/// How much the practice view shows around the playhead before any zooming.
-const SPAN: Duration = Duration::from_secs(10);
 /// A press this close to a strip's top grabs the marker by its flag.
 const FLAG: f32 = 24.;
 /// A click this close to a loop edge grabs it: 24 px across, an easy target.
@@ -500,11 +498,8 @@ pub struct Odeion {
     /// Files being made a variation of a song, in the background.
     adding: Option<(PathBuf, Receiver<Result<Variation, String>>)>,
     wave_error: Option<String>,
-    /// How much of the song the detail view shows.
-    span: Duration,
-    /// Where the detail view starts once dragged away on the overview; it stays there
-    /// until Follow (or a jump: a section, `o`, another song). None follows the playhead.
-    panned: Option<Duration>,
+    waveform: wave::View,
+    wave_scroll: wave::WaveScroll,
     /// Some while the held view is the one a jump to a section centred on it: it follows
     /// the playhead again once that has left it (`wave::Held`).
     section_held: Option<wave::Held>,
@@ -758,8 +753,8 @@ impl Odeion {
             kept: std::time::Instant::now(),
             adding: None,
             wave_error: None,
-            span: SPAN,
-            panned: None,
+            waveform: wave::View::default(),
+            wave_scroll: Default::default(),
             section_held: None,
             panning: None,
             sweeping: None,
@@ -1894,7 +1889,8 @@ impl Odeion {
     /// reopens on it (`pick`), its playhead. Played any other way it starts from the top.
     fn play(&mut self, track: Track, pick: bool) {
         self.keep_spot();
-        (self.shaping, self.dragging, self.panning, self.panned) = (None, None, None, None);
+        (self.shaping, self.dragging, self.panning, self.section_held) = (None, None, None, None);
+        self.waveform = wave::View::default();
         (self.sweeping, self.deleting_section) = (None, None);
         self.store_resume();
         self.variation = 0;
@@ -1933,9 +1929,6 @@ impl Odeion {
         } else {
             self.audio.looping = self.loops.get(&path).copied().unwrap_or_default();
             self.audio.resume_at(at);
-            if self.audio.looping.active() {
-                self.frame_loop();
-            }
         }
     }
 
@@ -1953,7 +1946,7 @@ impl Odeion {
             playlist: self.playlist_view.and_then(|i| self.playlists.get(i)).map(|p| p.name.clone()),
             backing: self.backing_view,
             grid: self.grid,
-            span: Some(self.span),
+            waveform: self.waveform,
             queue: self.queue.clone(),
             sidebar_collapsed: !self.sidebar,
             sections_collapsed: self.sections_collapsed,
@@ -2003,11 +1996,9 @@ impl Odeion {
         self.sidebar = !session.sidebar_collapsed;
         self.sections_collapsed = session.sections_collapsed;
         self.queue.retain(|p| self.by_path.contains_key(p));
-        if let Some(span) = session.span {
-            self.span = span;
-        }
         if let Some(song) = track(self, &session.playing) {
             self.play(song, true);
+            self.waveform = session.waveform;
             self.audio.open_paused();
         }
         self.album = track(self, &session.album);
@@ -2770,7 +2761,7 @@ impl Odeion {
         // Each stem at the level it was left at.
         let gains = if files.len() > 1 { self.gains() } else { vec![1.0] };
         self.audio.switch(&files, &gains, at, looping);
-        if looping.active() {
+        if looping.active() && self.waveform.span.is_some() {
             self.frame_loop();
         }
         if self.wave.as_ref().is_none_or(|(p, _)| *p != files[0]) {
@@ -3433,7 +3424,7 @@ impl Odeion {
             },
             Action::ToStart => self.audio.seek(Duration::ZERO),
             Action::FromLoopStart => {
-                self.panned = None;
+                self.waveform.panned = None;
                 self.audio.play_from(crate::audio::replay_from(self.marker(), self.audio.looping));
             }
             Action::Marker => {
@@ -3523,7 +3514,7 @@ impl Odeion {
                 let Some(recording) = self.recording() else { return };
                 match self.regions.restart(&recording, self.audio.looping, self.audio.position()) {
                     Some(start) => {
-                        self.panned = None;
+                        self.waveform.panned = None;
                         self.audio.play_from(start);
                     }
                     None => self.message = Some(("no section or loop here".into(), false)),
@@ -3532,7 +3523,7 @@ impl Odeion {
             // Follow on or off: off holds the view where it is now.
             Action::Follow => {
                 self.section_held = None;
-                self.panned = match self.panned {
+                self.waveform.panned = match self.waveform.panned {
                     Some(_) => None,
                     None => Some(self.detail.0.get().1),
                 }
@@ -3642,17 +3633,19 @@ impl Odeion {
                 }
             }
             Action::Zoom(factor) => {
-                let most = song.unwrap_or(SPAN).max(Duration::from_secs(1));
-                let span = self.span.mul_f64(factor).clamp(Duration::from_millis(500), most);
+                let Some(song) = song else { return };
+                let before = self.waveform.span(song);
+                let span = before.mul_f64(factor).clamp(Duration::from_millis(500).min(song), song);
                 // A view held away from the playhead zooms about its middle, not its start.
-                if let (Some(from), Some(song)) = (self.panned, song) {
-                    self.panned = Some(wave::zoomed(from, self.span, span, song));
+                if let Some(from) = self.waveform.panned {
+                    self.waveform.panned = Some(wave::zoomed(from, before, span, song));
                 }
-                self.span = span;
+                self.waveform.span = (span < song).then_some(span);
             }
             Action::ZoomFit => {
                 let Some(song) = song else { return };
-                (self.span, self.panned) = wave::zoom_fit(self.audio.position(), self.audio.looping, song);
+                let (span, from) = wave::zoom_fit(self.audio.position(), self.audio.looping, song);
+                self.waveform = wave::View { span: (span < song).then_some(span), panned: from };
                 self.section_held = None;
             }
         }
@@ -4266,7 +4259,7 @@ impl Odeion {
     /// A section as the loop, framed and playing from its start. From then on the loop
     /// is its own: changing it leaves the section as it is.
     fn play_region(&mut self, region: &Region) {
-        self.panned = None;
+        self.waveform.panned = None;
         self.audio.looping =
             crate::audio::Loop { start: Some(region.start), end: Some(region.end), off: false };
         self.frame_loop();
@@ -4278,7 +4271,7 @@ impl Odeion {
     /// section centred, about two thirds of it, until the playhead leaves it. The loop
     /// stays, switched off when the section starts outside it (`Loop::jumped`).
     fn jump_to_region(&mut self, region: &Region) {
-        (self.panned, self.section_held) = (None, None);
+        (self.waveform.panned, self.section_held) = (None, None);
         if self.audio.looping.jumped(region.start) {
             let again = match self.first_key(Action::LoopSwitch, keys::Mode::Practice) {
                 Some(key) => format!("{key} brings it back"),
@@ -4289,7 +4282,8 @@ impl Odeion {
         // A loop still on stays framed (`wave::fit`), so only a section without one is.
         if let Some(song) = self.audio.duration.filter(|_| !self.audio.looping.looping()) {
             let (span, from) = wave::section_view(region.start, region.end, song);
-            (self.span, self.panned, self.section_held) = (span, Some(from), Some(wave::Held::Waiting));
+            self.waveform = wave::View { span: Some(span), panned: Some(from) };
+            self.section_held = Some(wave::Held::Waiting);
         }
         if self.audio.ended() {
             self.audio.play_from(region.start);
@@ -4359,10 +4353,7 @@ impl Odeion {
     /// Zooms the practice view to a loop just completed. Afterwards the zoom is the
     /// player's own (`wave::fit`).
     fn frame_loop(&mut self) {
-        let looping = self.audio.looping;
-        if let Some(end) = looping.end {
-            self.span = wave::frame(end - looping.start.unwrap_or_default());
-        }
+        self.waveform.frame_loop(self.audio.looping, self.audio.duration);
     }
 
     /// The whole library is listed (no search, album or artist), so the letter rail shows.
@@ -4696,9 +4687,9 @@ impl Odeion {
         let (bounds, from, to) = self.detail.0.get();
         let width = f64::from(f32::from(bounds.size.width)).max(1.0);
         let per_px = (to - from).as_secs_f64() / width;
-        let from = self.panned.unwrap_or(from);
+        let from = self.waveform.panned.unwrap_or(from);
         // Content follows the fingers, as in a list: a swipe to the left goes on in time.
-        self.panned = Some(wave::scrolled(from, -dx * per_px, self.span, song));
+        self.waveform.panned = Some(wave::scrolled(from, -dx * per_px, self.waveform.span(song), song));
         self.section_held = None;
     }
 
@@ -4739,7 +4730,7 @@ impl Odeion {
         if pan.moved
             && let Some((now, _)) = self.overview.time_at(x)
         {
-            self.panned = Some(wave::pan(pan.from, pan.at, now, self.span, song));
+            self.waveform.panned = Some(wave::pan(pan.from, pan.at, now, self.waveform.span(song), song));
             self.section_held = None;
         }
         self.panning = Some(pan);
@@ -6017,11 +6008,8 @@ impl Odeion {
                 let (_, from, to) = self.detail.0.get();
                 (from, to)
             }
-            Some(song) => match self.panned {
-                Some(from) => wave::moved(from, self.span, song),
-                None => wave::window(at, looping, self.span, song),
-            },
-            None => (Duration::ZERO, self.span),
+            Some(song) => self.waveform.bounds(at, looping, song),
+            None => (Duration::ZERO, Duration::ZERO),
         };
         let status = empty::waveform(
             wave.is_some(),
@@ -6062,7 +6050,7 @@ impl Odeion {
         }
         about.push(format!("{:.1} s shown", (to - from).as_secs_f64()));
         let toolbar = self.practice_toolbar(title, about.join(" · "), width - sidebar - 48., cx);
-        let lane = self.region_lane(song.unwrap_or(self.span), cx);
+        let lane = self.region_lane(song.unwrap_or_default(), cx);
         let detail_lane = self.detail_lane(from, to, cx);
         let panel = if self.queue_at.is_some() {
             self.render_sidebar(cx).into_any_element()
@@ -6074,7 +6062,7 @@ impl Odeion {
             .map(|r| self.regions.of(&r).iter().flat_map(|s| [s.start, s.end]).collect())
             .unwrap_or_default();
         let loop_bar = self.loop_bar(width - sidebar - 48., cx);
-        let lanes = self.stem_lanes(song.unwrap_or(self.span), at, height, cx);
+        let lanes = self.stem_lanes(song.unwrap_or_default(), at, height, cx);
         // The overview's box, what the detail shows, is grabbed to move that view.
         let boxed = |view: &Painting| {
             let (song, (from, to)) = (view.to.as_secs_f64().max(1e-3), view.boxed?);
@@ -6109,13 +6097,13 @@ impl Odeion {
                 .on_scroll_wheel(cx.listener(|odeion, e: &gpui::ScrollWheelEvent, _, cx| {
                     let delta = e.delta.pixel_delta(px(20.));
                     let (dx, dy) = (f32::from(delta.x) as f64, f32::from(delta.y) as f64);
-                    if dx.abs() > dy.abs() {
-                        odeion.scroll_view(dx);
-                        cx.notify();
-                    } else if dy != 0. {
-                        odeion.perform(Action::Zoom(keys::ZOOM.powf(-dy / 20.)));
-                        cx.notify();
+                    let phase = matches!(e.delta, gpui::ScrollDelta::Pixels(_)).then_some(e.touch_phase);
+                    match odeion.wave_scroll.push(phase, dx, dy, std::time::Instant::now()) {
+                        Some(wave::Scroll::Pan(x)) => odeion.scroll_view(x),
+                        Some(wave::Scroll::Zoom(y)) => odeion.perform(Action::Zoom(keys::ZOOM.powf(-y / 20.))),
+                        None => return,
                     }
+                    cx.notify();
                 }))
                 .relative()
                 .rounded_lg()
@@ -6140,7 +6128,7 @@ impl Odeion {
         let common = Painting {
             wave: wave.clone(),
             from: Duration::ZERO,
-            to: song.unwrap_or(self.span),
+            to: song.unwrap_or_default(),
             at,
             looping,
             boxed: None,
@@ -6713,17 +6701,17 @@ impl Odeion {
                 self.tool(
                     "follow",
                     "crosshair",
-                    if self.panned.is_some() {
+                    if self.waveform.panned.is_some() {
                         "Follow the playhead again"
                     } else {
                         "Following the playhead; click to hold the view here (scrolling sideways or dragging the overview's box does too)"
                     },
                     Action::Follow,
-                    self.panned.is_none(),
+                    self.waveform.panned.is_none(),
                     cx,
                 )
                 .h(px(38.)).w(px(38.)).text_sm().gap_1()
-                .text_color(rgb(if self.panned.is_none() { t.accent_text } else { t.text }))
+                .text_color(rgb(if self.waveform.panned.is_none() { t.accent_text } else { t.text }))
                 .when(!compact, |d| d.w_auto().px_2().child("Follow")),
             )
             .child(
@@ -10343,14 +10331,14 @@ impl Render for Odeion {
         // The detail view keeps the loop in sight, growing only when it must.
         let looping = self.audio.looping;
         if let Some(end) = looping.end.filter(|_| looping.looping() && self.dragging.is_none()) {
-            self.span = wave::fit(self.span, end - looping.start.unwrap_or_default());
+            self.waveform.span = self.waveform.span.map(|span| wave::fit(span, end - looping.start.unwrap_or_default()));
         }
         // A view a section jump centred follows again once the playhead has left it.
-        if let (Some(held), Some(from), Some(song)) = (self.section_held, self.panned, self.audio.duration)
+        if let (Some(held), Some(from), Some(song)) = (self.section_held, self.waveform.panned, self.audio.duration)
             && self.dragging.is_none()
         {
-            match held.next(wave::shows(from, self.span, song, self.audio.position())) {
-                wave::Held::Left => (self.panned, self.section_held) = (None, None),
+            match held.next(wave::shows(from, self.waveform.span(song), song, self.audio.position())) {
+                wave::Held::Left => (self.waveform.panned, self.section_held) = (None, None),
                 held => self.section_held = Some(held),
             }
         }

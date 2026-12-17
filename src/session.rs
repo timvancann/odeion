@@ -6,6 +6,7 @@
 use crate::queue::Queue;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
+#[cfg(test)]
 use std::time::Duration;
 
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
@@ -34,8 +35,9 @@ pub struct Session {
     pub backing: bool,
     /// The beat grid was on.
     pub grid: bool,
-    /// How much the practice view showed.
-    pub span: Option<Duration>,
+    /// Flattened so earlier sessions' top-level `span` still restores the zoom.
+    #[serde(flatten)]
+    pub waveform: crate::wave::View,
     /// The songs queued to play next.
     pub queue: Queue,
     /// The sidebar was collapsed to its icons. It's open the first time.
@@ -60,6 +62,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn waveform_defaults_to_held_and_preserves_old_zoom_and_explicit_follow() {
+        let fresh: Session = serde_json::from_str("{}").unwrap();
+        assert_eq!(fresh.waveform, crate::wave::View::default());
+        let old: Session = serde_json::from_str(r#"{"span":{"secs":10,"nanos":0}}"#).unwrap();
+        assert_eq!(old.waveform.span, Some(Duration::from_secs(10)));
+        assert_eq!(old.waveform.panned, Some(Duration::ZERO));
+        let mut saved = old;
+        saved.waveform.panned = None;
+        let restored: Session = serde_json::from_slice(&serde_json::to_vec(&saved).unwrap()).unwrap();
+        assert_eq!(restored, saved);
+    }
+
+    #[test]
     fn a_session_survives_a_save_and_a_missing_file_is_a_fresh_start() {
         let file = std::env::temp_dir().join(format!("odeion-session-{}.json", std::process::id()));
         let session = Session {
@@ -74,7 +89,7 @@ mod tests {
             playlist: Some("Gig".into()),
             backing: true,
             grid: true,
-            span: Some(Duration::from_secs(8)),
+            waveform: crate::wave::View { span: Some(Duration::from_secs(8)), panned: Some(Duration::from_secs(30)) },
             queue: Queue::default(),
             sidebar_collapsed: true,
             sections_collapsed: true,

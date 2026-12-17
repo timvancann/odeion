@@ -7,6 +7,8 @@ release's notes on GitHub.
 
 **New**
 
+- Practice opens new songs fully zoomed out with Follow off. Reopening Odeion
+  restores the last song’s zoom, view position and Follow setting.
 - Play and pause in the same spot in every view. Restart from the marker,
   loop start or beginning, and change speed beside the player.
 - Click a song’s cover to play or pause, or open Practice directly from its row.
@@ -19,6 +21,9 @@ release's notes on GitHub.
   you can also try identifying a song by its sound.
 
 **Fixed**
+
+- A trackpad swipe over the waveform now pans or zooms without switching
+  between the two halfway through.
 
 - Saving info leaves existing temporary files alone and stops if a reviewed song
   has changed on disk.

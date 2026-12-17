@@ -129,7 +129,7 @@ and draws:
 - `session.rs`: what Odeion showed when it closed (`session.json`): the playing song
   and the list it was started from (so it plays on through it when it ends; without it
   the reopened song was the last), the highlighted one, practice, album or artist view,
-  grid and zoom. Odeion opens that
+  grid and waveform view (zoom, held position and Follow). Odeion opens that
   way, the song paused where it was (its recording, loops and playhead come from
   `resume.json`), never playing on its own. Saved within a second of a change, on ⌘Q
   and when the window closes. With no cached library (deleted or unreadable) it is
@@ -357,14 +357,16 @@ add a key to both or they fail.
   right-click on something inside another surface with a menu stops there
   (`opens_menu`), so the speed control and progress bar don't also open the card's.
 - **The practice view**: the list gives way to the song's loudness contour
-  (with the shown stretch boxed) over a large RMS waveform that frames the loop while
+  (with the shown stretch boxed) over a large RMS waveform. New songs show the
+  whole recording with Follow off. Only a restored session brings back the saved
+  view (`wave::View`). With Follow on, the waveform frames the loop while
   the playhead is in it, and otherwise follows the playhead (Tim, 2026-10-29: Follow
   showed a loop the playhead had left, so it seemed not to work). `- =` zoom (⌘- ⌘= too, and the
   wheel over either waveform); ⌘0 zooms to fit the loop, or the whole song without one
   (`wave::zoom_fit`). Dragging the box on the contour moves the detail view
   without moving the playhead (Tim, 2026-10-29: the view was tied to the playhead); it
   stays there until the toolbar's Follow, a section, `o` or another song, and a click
-  in the box that doesn't move still seeks (`wave::pan`, `Odeion::panned`). Follow (⌘L
+  in the box that doesn't move still seeks (`wave::pan`, `wave::View::panned`). Follow (⌘L
   too) is lit while the view follows and switches it off and on, off holding the view
   where it is; scrolling sideways over either waveform moves the view along the song
   and stops it following too (`wave::scrolled`), and a held view zooms about its middle

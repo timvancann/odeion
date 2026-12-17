@@ -5,7 +5,8 @@
 use crate::audio::Loop;
 use std::fs::File;
 use std::path::Path;
-use std::time::Duration;
+use std::time::{Duration, Instant};
+use gpui::TouchPhase;
 use symphonia::core::audio::SampleBuffer;
 use symphonia::core::codecs::DecoderOptions;
 use symphonia::core::formats::{FormatOptions, FormatReader, SeekMode, SeekTo};
@@ -97,6 +98,47 @@ impl Wave {
     }
 }
 
+/// A missing span means the whole recording, including when its length
+/// only becomes known after the song opens. A missing origin means Follow.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct View {
+    pub span: Option<Duration>,
+    pub panned: Option<Duration>,
+}
+
+impl Default for View {
+    fn default() -> Self {
+        Self { span: None, panned: Some(Duration::ZERO) }
+    }
+}
+
+impl View {
+    pub fn span(self, song: Duration) -> Duration {
+        self.span.unwrap_or(song).min(song)
+    }
+
+    pub fn bounds(self, at: Duration, looping: Loop, song: Duration) -> (Duration, Duration) {
+        let span = self.span(song);
+        match self.panned {
+            Some(from) => moved(from, span, song),
+            None => window(at, looping, span, song),
+        }
+    }
+
+    /// Keep a newly completed loop visible even when Follow is off.
+    pub fn frame_loop(&mut self, looping: Loop, song: Option<Duration>) {
+        let Some(end) = looping.end else { return };
+        let start = looping.start.unwrap_or_default();
+        let span = frame(end - start);
+        self.span = Some(span);
+        if self.panned.is_some() {
+            let from = start.saturating_sub(span.saturating_sub(end - start) / 2);
+            self.panned = Some(song.map_or(from, |s| from.min(s.saturating_sub(span))));
+        }
+    }
+}
+
 /// The stretch the detail view shows. With a loop that loops and the playhead in it,
 /// `span` centred on the loop; otherwise (no loop, one switched off, or the playhead
 /// outside it) `span` with the playhead a quarter in, so the playhead is always in
@@ -131,6 +173,63 @@ pub fn pan(from: Duration, grabbed: Duration, now: Duration, span: Duration, son
 pub fn zoomed(from: Duration, span: Duration, to: Duration, song: Duration) -> Duration {
     let middle = from.as_secs_f64() + span.as_secs_f64() / 2.0;
     inside(middle - to.as_secs_f64() / 2.0, to.as_secs_f64(), song).0
+}
+
+/// One gesture over either waveform can move the view or change its scale.
+#[derive(Debug, PartialEq)]
+pub enum Scroll {
+    Pan(f64),
+    Zoom(f64),
+}
+
+#[derive(Default)]
+pub struct WaveScroll {
+    pending: (f64, f64),
+    axis: Option<gpui::Axis>,
+    touching: bool,
+    last: Option<Instant>,
+}
+
+impl WaveScroll {
+    /// A discrete wheel notch has no phase. Pixel events without a start include
+    /// macOS momentum after finger lift, so keep the lock until a gap or new touch.
+    pub fn push(&mut self, phase: Option<TouchPhase>, dx: f64, dy: f64, now: Instant) -> Option<Scroll> {
+        use gpui::Axis::{Horizontal, Vertical};
+        const GAP: Duration = Duration::from_millis(150);
+        match phase {
+            Some(TouchPhase::Cancelled) => {
+                *self = Self::default();
+                return None;
+            }
+            Some(TouchPhase::Started) => *self = Self { touching: true, ..Self::default() },
+            Some(TouchPhase::Ended) => self.touching = false,
+            Some(TouchPhase::Moved) if self.touching || self.last.is_some_and(|t| now.duration_since(t) < GAP) => {}
+            _ => *self = Self::default(),
+        }
+        self.last = phase.map(|_| now);
+        let (x, y) = match self.axis {
+            Some(_) => (dx, dy),
+            None => {
+                self.pending.0 += dx;
+                self.pending.1 += dy;
+                let (x, y) = self.pending;
+                // Wait out initial jitter. Give diagonal starts a little longer
+                // to resolve, then use the dominant direction of the whole move.
+                let major = x.abs().max(y.abs());
+                let minor = x.abs().min(y.abs());
+                if phase.is_some() && (major < 3. || (major < 8. && major < 1.3 * minor)) {
+                    return None;
+                }
+                self.axis = Some(if x.abs() > y.abs() { Horizontal } else { Vertical });
+                (x, y)
+            }
+        };
+        match self.axis {
+            Some(Horizontal) if x != 0. => Some(Scroll::Pan(x)),
+            Some(Vertical) if y != 0. => Some(Scroll::Zoom(y)),
+            _ => None,
+        }
+    }
 }
 
 /// Where a view starts after a sideways scroll of `by` seconds (negative goes back),
@@ -334,6 +433,49 @@ mod tests {
 
     fn s(secs: f64) -> Duration {
         Duration::from_secs_f64(secs)
+    }
+
+    #[test]
+    fn new_views_hold_the_whole_recording_even_with_a_saved_loop() {
+        let mut view = View::default();
+        let looping = Loop { start: Some(s(70.)), end: Some(s(80.)), off: false };
+        assert_eq!(view.panned, Some(Duration::ZERO));
+        for length in [100., 240.] {
+            assert_eq!(view.bounds(s(75.), looping, s(length)), (s(0.), s(length)));
+        }
+        view.frame_loop(looping, Some(s(100.)));
+        assert_eq!(view.bounds(s(0.), looping, s(100.)), (s(68.5), s(81.5)));
+    }
+
+    #[test]
+    fn waveform_scroll_locks_through_drift_reversal_and_momentum() {
+        use TouchPhase::*;
+        let mut scroll = WaveScroll::default();
+        let now = Instant::now();
+        assert_eq!(scroll.push(Some(Started), 1., 0., now), None);
+        assert_eq!(scroll.push(Some(Moved), 2., 3., now), None);
+        assert_eq!(scroll.push(Some(Moved), 0., 4., now), Some(Scroll::Zoom(7.)));
+        let later = now + Duration::from_secs(1);
+        assert_eq!(scroll.push(Some(Moved), 12., -2., later), Some(Scroll::Zoom(-2.)));
+        assert_eq!(scroll.push(Some(Ended), 0., 0., later), None);
+        assert_eq!(scroll.push(Some(Moved), 9., 0., later), None);
+        assert_eq!(scroll.push(Some(Started), -5., 1., later), Some(Scroll::Pan(-5.)));
+        assert_eq!(scroll.push(Some(Moved), 2., 12., later), Some(Scroll::Pan(2.)));
+        assert_eq!(scroll.push(Some(Cancelled), 8., 0., later), None);
+        assert_eq!(scroll.push(Some(Moved), 0., 5., later), Some(Scroll::Zoom(5.)));
+    }
+
+    #[test]
+    fn unphased_pixels_unlock_after_a_pause_and_wheel_notches_are_independent() {
+        let mut scroll = WaveScroll::default();
+        let now = Instant::now();
+        let moved = Some(TouchPhase::Moved);
+        assert_eq!(scroll.push(moved, 5., 0., now), Some(Scroll::Pan(5.)));
+        assert_eq!(scroll.push(moved, 0., 9., now), None);
+        let later = now + Duration::from_millis(200);
+        assert_eq!(scroll.push(moved, 0., 9., later), Some(Scroll::Zoom(9.)));
+        assert_eq!(scroll.push(None, 1., 0., later), Some(Scroll::Pan(1.)));
+        assert_eq!(scroll.push(None, 0., -20., later), Some(Scroll::Zoom(-20.)));
     }
 
     #[test]
