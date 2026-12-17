@@ -5,6 +5,13 @@ release's notes on GitHub.
 
 ## Unreleased
 
+## 0.12.0 (2026-12-17)
+
+Keep one hand on your instrument and use the other to switch sections, slow down
+a solo or mute the part you want to play.
+
+![Practice with the lead guitar muted](https://raw.githubusercontent.com/timvancann/odeion/v0.12.0/docs/readme/practice.png)
+
 **New**
 
 - Practice opens new songs fully zoomed out with Follow off. Reopening Odeion
@@ -14,7 +21,6 @@ release's notes on GitHub.
 - Click a song’s cover to play or pause, or open Practice directly from its row.
 - Choose recordings and sections on the left in Practice. Fit the loop with one
   click, see A and B to the millisecond, and adjust each stem with its own slider.
-
 - Find a song or album on MusicBrainz, compare editions and preview a front cover.
   Edit suggestions beside your current tags, or expand individual tracks in an
   album to choose which changes and IDs to save. With AcoustID configured,
@@ -24,7 +30,6 @@ release's notes on GitHub.
 
 - A trackpad swipe over the waveform now pans or zooms without switching
   between the two halfway through.
-
 - Saving info leaves existing temporary files alone and stops if a reviewed song
   has changed on disk.
 
