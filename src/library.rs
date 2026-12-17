@@ -378,9 +378,34 @@ pub fn pinned(kinds: &[Kind], scrolled: f32) -> Option<(usize, f32)> {
     Some((head, push))
 }
 
+/// A row's shortcuts act on the song under the pointer. Opening Practice for
+/// the loaded song keeps its position and whether it was paused.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum RowPlayback {
+    Start,
+    Toggle,
+    Keep,
+}
+
+pub fn row_playback(current: bool, practice: bool) -> RowPlayback {
+    match (current, practice) {
+        (false, _) => RowPlayback::Start,
+        (true, false) => RowPlayback::Toggle,
+        (true, true) => RowPlayback::Keep,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_current_cover_toggles_and_practising_it_keeps_the_position() {
+        assert_eq!(row_playback(true, false), RowPlayback::Toggle);
+        assert_eq!(row_playback(true, true), RowPlayback::Keep);
+        assert_eq!(row_playback(false, false), RowPlayback::Start);
+        assert_eq!(row_playback(false, true), RowPlayback::Start);
+    }
 
     fn track(artist: &str, album: &str, number: u32, title: &str) -> Track {
         Track {

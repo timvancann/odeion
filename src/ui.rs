@@ -39,7 +39,7 @@ macro_rules! icons {
 
 icons!(
     "panel-left", "guitar", "arrow-up-to-line", "arrow-down-wide-narrow", "list-plus", "columns-3", "list-tree", "sliders-vertical", "chevron-left", "chevron-right", "list-music", "pencil", "trash-2", "audio-lines",
-    "play", "pause", "repeat", "flag", "music", "search", "star", "folder", "x", "plus",
+    "play", "pause", "play-solid", "pause-solid", "repeat", "flag", "music", "search", "star", "folder", "x", "plus",
     "palette", "check", "skip-back", "skip-forward", "shuffle", "keyboard", "gauge", "audio-waveform", "settings-2",
     "zoom-in", "zoom-out", "layers", "layers-plus", "volume-2", "volume-x", "headphones",
     "bookmark-plus", "bookmark-minus", "loop-start", "loop-end", "widen-start", "narrow-start",
@@ -116,6 +116,11 @@ pub fn clock(d: std::time::Duration) -> String {
     }
 }
 
+/// Loop edits move in milliseconds, often within the same displayed second.
+pub fn loop_time(d: std::time::Duration) -> String {
+    format!("{}.{:03}", clock(d), d.subsec_millis())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -154,6 +159,13 @@ mod tests {
         assert_eq!(left, -4.);
         // A fast flick moves several.
         assert_eq!(wheel_rows(&mut left, -64., 20.), 3);
+    }
+
+    #[test]
+    fn loop_time_shows_fine_adjustments_and_hours() {
+        assert_eq!(loop_time(Duration::ZERO), "0:00.000");
+        assert_eq!(loop_time(Duration::from_millis(141_050)), "2:21.050");
+        assert_eq!(loop_time(Duration::from_millis(3_727_009)), "1:02:07.009");
     }
 
     #[test]

@@ -137,6 +137,17 @@ impl Menu {
         Menu::new(Target::Loop, entries)
     }
 
+    /// The four edge buttons in a narrow Practice window.
+    pub fn adjust_loop() -> Menu {
+        use crate::keys::NUDGE;
+        Menu::new(Target::Loop, vec![
+            ("Move A earlier", Action::NudgeStart(-NUDGE)),
+            ("Move A later", Action::NudgeStart(NUDGE)),
+            ("Move B earlier", Action::NudgeEnd(-NUDGE)),
+            ("Move B later", Action::NudgeEnd(NUDGE)),
+        ])
+    }
+
     /// On the now-playing card: the playing song's entries, then the loop's and the
     /// marker's while there are any. `favorite` is none for a backing track, which can't
     /// be a favourite.
@@ -381,6 +392,16 @@ impl Menu {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn compact_adjustments_move_each_edge_in_both_directions() {
+        use crate::keys::NUDGE;
+        let mut menu = Menu::adjust_loop();
+        for action in [Action::NudgeStart(-NUDGE), Action::NudgeStart(NUDGE), Action::NudgeEnd(-NUDGE), Action::NudgeEnd(NUDGE)] {
+            assert_eq!(menu.key("enter"), Some(Outcome::Choose(action)));
+            menu.key("down");
+        }
+    }
 
     #[test]
     fn keys_move_within_the_menu_and_enter_chooses() {

@@ -53,6 +53,11 @@ came to play it.</sub></p>
 
 **Practise**
 
+- Click a cover to play or pause, or open Practice straight from a song row.
+  Play stays in the same place in Library, Practice and Scales, with Restart
+  and Loop on either side.
+- Switch recordings and jump to named sections from the left sidebar.
+  Fit the loop to the waveform and adjust each stem on its own slider.
 - Drag across the waveform to loop a part, gapless.
 - Slow down or change key without the other changing, plus a speed trainer.
 - Drop in stems ([Moises](https://moises.ai) or any splitter) or a backing track; Odeion

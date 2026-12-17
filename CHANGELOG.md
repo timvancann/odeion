@@ -7,6 +7,12 @@ release's notes on GitHub.
 
 **New**
 
+- Play and pause in the same spot in every view. Restart from the marker,
+  loop start or beginning, and change speed beside the player.
+- Click a song’s cover to play or pause, or open Practice directly from its row.
+- Choose recordings and sections on the left in Practice. Fit the loop with one
+  click, see A and B to the millisecond, and adjust each stem with its own slider.
+
 - Find a song or album on MusicBrainz, compare editions and preview a front cover.
   Edit suggestions beside your current tags, or expand individual tracks in an
   album to choose which changes and IDs to save. With AcoustID configured,

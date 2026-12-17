@@ -66,7 +66,7 @@ const DOWNLOADING: &str = "downloading the update…";
 const BACKING: &str = "Backing tracks";
 /// Said when a backing track is made a favourite.
 const NO_BACKING_FAVOURITES: &str = "backing tracks can't be favourites; they're all under Backing tracks";
-const ROW: f32 = 44.;
+const ROW: f32 = 58.;
 /// The transparent title bar's height, where the traffic lights sit.
 const TITLEBAR: f32 = 40.;
 const SEEK: f64 = 5.0;
@@ -2127,10 +2127,10 @@ impl Odeion {
     /// The speed: slower and faster by 5%, and what plays now, lit when it isn't full
     /// speed (a click there is `s`). Right-click or the chevron for presets and the
     /// trainer.
-    fn speed_control(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn speed_control(&self, narrow: bool, cx: &mut Context<Self>) -> impl IntoElement {
         let t = t();
         let on = self.speed.on;
-        let label = if self.training.is_some() { format!("{}% trainer", self.speed.now()) } else { format!("{}%", self.speed.now()) };
+        let label = format!("{}%", self.speed.now());
         // What `s` does from here: to full speed, or back to the kept speed.
         let switch = match (on, self.speed.percent) {
             (true, kept) => format!("Full speed, again back to {kept}%"),
@@ -2141,7 +2141,7 @@ impl Odeion {
             .id("speed")
             .flex()
             .items_center()
-            .h(px(36.))
+            .h(px(46.))
             .p(px(3.))
             .gap(px(2.))
             .rounded_md()
@@ -2155,28 +2155,17 @@ impl Odeion {
                     cx.notify();
                 }),
             )
-            // Full speed and back to the slowed one, as `s` does; the pitch stays.
-            .child(self.tool(
-                "speed-toggle",
-                "gauge",
-                &format!("{switch}; the pitch stays"),
-                Action::Slow,
-                on,
-                cx,
-            ))
-            .child(self.tool("slower", "minus", "5% slower, pitch kept", Action::Speed(false), false, cx))
+            .child(self.tool("slower", "minus", "5% slower, pitch kept", Action::Speed(false), false, cx).w(px(if narrow { 28. } else { 38. })).h(px(38.)))
             .child(
                 div()
                     .id("speed-now")
                     .h_full()
-                    .min_w(px(44.))
-                    .px_2()
+                    .w(px(if narrow { 54. } else { 66. }))
                     .flex()
                     .items_center()
                     .justify_center()
                     .rounded_sm()
-                    .font_family(MONO)
-                    .text_xs()
+                    .text_xl().when(narrow, |d| d.text_base())
                     .cursor_pointer()
                     .map(|d| lit_cues(d, on))
                     .when(on, |d| d.font_weight(gpui::FontWeight::MEDIUM))
@@ -2189,13 +2178,13 @@ impl Odeion {
                     .child(label)
                     .on_click(cx.listener(|odeion, _, _, cx| odeion.act(Action::Slow, cx))),
             )
-            .child(self.tool("faster", "plus", "5% faster, pitch kept", Action::Speed(true), false, cx))
+            .child(self.tool("faster", "plus", "5% faster, pitch kept", Action::Speed(true), false, cx).w(px(if narrow { 28. } else { 38. })).h(px(38.)))
             // The right-click menu by a plain click too.
             .child(
                 self.button("speed-menu", "chevron-down", "Speed presets and the trainer's settings", &[], false, cx, |odeion, e, _| {
                     odeion.menu = Some((Menu::speed(), e.position()));
                 })
-                .w(px(24.)),
+                .w(px(28.)).h(px(38.)),
             )
     }
 
@@ -2258,7 +2247,7 @@ impl Odeion {
             .bg(rgb(t.raised))
             .child(ui::icon(if volume == 0.0 { "volume-x" } else { "volume-2" }, 16., t.text_dim))
             .child(
-                self.level_area("volume", Slider::Volume, gpui::rgb(t.accent), true, cx)
+                self.level_area("volume", Slider::Volume, gpui::rgb(t.accent), cx)
                     .slow_tooltip(self.tip(format!("Volume {:.0}%: drag or scroll", volume * 100.), &[Action::Volume(true), Action::Volume(false)]))
                     .w(px(72.))
                     .h(px(HIT)),
@@ -2266,7 +2255,7 @@ impl Odeion {
     }
 
     /// The title bar's switch between the library, practice and the scales reference,
-    /// centred and large, the current one filled with the accent: they are different
+    /// centred and large, the current one raised: they are different
     /// places.
     fn mode_switch(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let t = t();
@@ -2282,10 +2271,10 @@ impl Odeion {
                 .rounded_md()
                 .text_sm()
                 .font_weight(gpui::FontWeight::MEDIUM)
-                .when(on, |d| d.bg(rgb(t.accent_fill)))
+                .when(on, |d| d.bg(rgb(t.surface)).shadow_sm())
                 .when(!on, |d| d.cursor_pointer().hover(|d| d.bg(rgb(t.hover))))
-                .text_color(rgb(if on { t.on_accent } else { t.text_dim }))
-                .child(ui::icon(icon, 16., if on { t.on_accent } else { t.text_dim }))
+                .text_color(rgb(if on { t.accent_text } else { t.text_dim }))
+                .child(ui::icon(icon, 16., if on { t.accent_text } else { t.text_dim }))
                 .child(label)
                 .when(!on, |d| {
                     d.slow_tooltip(self.tip(format!("{label} mode"), &[action])).on_click(cx.listener(
@@ -2503,8 +2492,7 @@ impl Odeion {
             }))
     }
 
-    /// A large button with its name written out, for what is reached for with a guitar
-    /// on the lap; otherwise like `tool`.
+    /// Labelled controls beside Play. Their equal widths keep Play centred.
     fn big(
         &self,
         id: impl Into<gpui::ElementId>,
@@ -2648,15 +2636,13 @@ impl Odeion {
 
     /// An area that sets `slider`'s level: a drag across it, or the wheel over it. Its
     /// level shows as a fill from the left; the caller sizes it and adds what it shows.
-    /// A `thin` one draws a narrow bar across its middle, so the area to press stays
-    /// larger than what is drawn. A press on the volume or speed jumps there; a stem's
-    /// level only moves with a drag, since its name is pressed for other reasons too.
+    /// Keep a generous hit area around the narrow track. A press on volume or
+    /// speed jumps there. Stem levels change only when dragged or scrolled.
     fn level_area(
         &self,
         id: impl Into<gpui::ElementId>,
         slider: Slider,
         fill: gpui::Rgba,
-        thin: bool,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let bounds: Rc<Cell<Bounds<Pixels>>> = Rc::default();
@@ -2667,13 +2653,8 @@ impl Odeion {
             .relative()
             .cursor(gpui::CursorStyle::ResizeLeftRight)
             .child(canvas(move |b, _, _| drawn.set(b), |_, _, _, _| {}).absolute().size_full());
-        let area = match thin {
-            true => area.flex().items_center().child(
-                div().relative().w_full().h(px(10.)).rounded_full().overflow_hidden().bg(rgb(t().track)).child(level),
-            ),
-            false => area.overflow_hidden().child(level),
-        };
-        area
+        area.flex().items_center()
+            .child(div().relative().w_full().h(px(8.)).rounded_full().overflow_hidden().bg(rgb(t().track)).child(level))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |odeion, e: &MouseDownEvent, _, cx| {
@@ -3579,7 +3560,7 @@ impl Odeion {
                     self.message = Some((format!("trainer off, staying at {}%", self.speed.now()), false));
                 }
                 None if !self.audio.looping.looping() => {
-                    self.message = Some(("the trainer needs a loop: set one with a and b".into(), false));
+                    self.message = Some(("The trainer needs a loop. Drag across the waveform in Practice.".into(), false));
                 }
                 None => {
                     self.training = Some(self.audio.wraps());
@@ -3633,11 +3614,13 @@ impl Odeion {
             Action::Export => self.open_export(None),
             Action::Practice => {
                 self.practice = !self.practice;
+                self.queue_at = None;
                 self.searching &= !self.practice;
                 self.scales_open = false;
             }
             Action::SetPractice(on) => {
                 self.practice = on;
+                self.queue_at = None;
                 self.searching &= !on;
                 self.scales_open = false;
             }
@@ -4983,7 +4966,23 @@ impl Odeion {
         )
     }
 
-    fn render_row(&self, ix: usize, cx: &mut Context<Self>) -> gpui::AnyElement {
+    fn row_shortcut(&mut self, ix: usize, practice: bool, cx: &mut Context<Self>) {
+        self.selected = ix;
+        self.queue_at = None;
+        let Some(track) = self.selected_track() else { return };
+        let current = self.now.as_ref().is_some_and(|n| n.path == track.path);
+        match library::row_playback(current, practice) {
+            library::RowPlayback::Start => self.play_selected(),
+            library::RowPlayback::Toggle => self.perform(Action::Toggle),
+            library::RowPlayback::Keep => {}
+        }
+        if practice {
+            self.perform(Action::SetPractice(true));
+        }
+        cx.notify();
+    }
+
+    fn render_row(&self, ix: usize, compact: bool, cx: &mut Context<Self>) -> gpui::AnyElement {
         match &self.rows[ix] {
             Row::Header(label) => div()
                 .h(px(ROW))
@@ -4992,9 +4991,8 @@ impl Odeion {
                 .items_end()
                 .pb_2()
                 .gap_2()
-                .font_family(MONO)
-                .text_xs()
-                .text_color(rgb(t().text_dim))
+                .font_weight(gpui::FontWeight::MEDIUM)
+                .text_color(rgb(t().text))
                 .child(label.clone())
                 .into_any_element(),
             Row::Artist(name, songs) => self.render_group_row(ix, name, *songs, Head::Artist, cx),
@@ -5046,6 +5044,8 @@ impl Odeion {
                 let track = &self.tracks[*i];
                 let selected = ix == self.selected;
                 let playing = self.now.as_ref().is_some_and(|n| n.path == track.path);
+                let button = if compact { 26. } else { 32. };
+                let pause = playing && self.audio.playing();
                 let favorite = self.favorites.contains(&track.path);
                 // A backing track can't be a favourite: no star, no menu entry.
                 let can_favorite = self.can_favorite(&track.path);
@@ -5062,7 +5062,7 @@ impl Odeion {
                 let listed = |id: &'static str, icon: &'static str, what: &'static str, action: Action| {
                     div()
                         .id((id, ix))
-                        .size(px(24.))
+                        .size(px(button))
                         .flex_none()
                         .flex()
                         .items_center()
@@ -5071,7 +5071,7 @@ impl Odeion {
                         .cursor_pointer()
                         .hover(|d| d.bg(rgb(t().hover)))
                         .when(!selected, |d| d.opacity(0.).group_hover("song-row", |s| s.opacity(1.)))
-                        .child(ui::icon(icon, 14., t().text_dim))
+                        .child(ui::icon(icon, 16., t().text_dim))
                         .slow_tooltip(self.tip(what, &[action]))
                         .on_click(cx.listener(move |odeion, _, _, cx| {
                             cx.stop_propagation();
@@ -5150,76 +5150,91 @@ impl Odeion {
                             })
                         })
                     })
-                    // In the album view the header shows the cover; rows show the number.
-                    // Grouped rows sit indented under their artist.
-                    // The playing song shows a play glyph in place of its number.
-                    .child(match (self.album.is_some(), in_group) {
-                        (true, _) => div()
-                            .w(px(28.))
+                    // Album numbers and missing covers get the same playback target.
+                    .child(
+                        div()
+                            .id(("artwork", ix))
+                            .relative()
+                            .size(px(40.))
                             .flex_none()
+                            .when(in_group, |d| d.ml_4())
                             .flex()
                             .items_center()
-                            .justify_end()
-                            .font_family(MONO)
-                            .text_sm()
-                            .text_color(rgb(t().text_dim))
-                            .when(playing, |d| d.child(ui::icon("play", 14., t().accent)))
-                            .when(!playing, |d| d.children(track.number.map(|n| n.to_string())))
-                            .into_any_element(),
-                        (false, true) => div().pl_4().child(cover(track.cover.clone(), 30.)).into_any_element(),
-                        (false, false) => cover(track.cover.clone(), 30.),
-                    })
+                            .justify_center()
+                            .cursor_pointer()
+                            .when(self.album.is_some(), |d| {
+                                d.font_family(MONO).text_sm().text_color(rgb(t().text_dim))
+                                    .children(track.number.map(|n| n.to_string()))
+                            })
+                            .when(self.album.is_none(), |d| d.child(cover(track.cover.clone(), 40.)))
+                            .child(
+                                div()
+                                    .absolute()
+                                    .size_full()
+                                    .rounded_md()
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .bg(tint(t().accent_fill, 230))
+                                    .when(!playing && !selected, |d| d.opacity(0.).group_hover("song-row", |s| s.opacity(1.)))
+                                    .child(ui::icon(if pause { "pause" } else { "play" }, 20., t().on_accent)),
+                            )
+                            .slow_tooltip(self.tip(if pause { "Pause" } else { "Play" }, &[if playing { Action::Toggle } else { Action::Play }]))
+                            .on_click(cx.listener(move |odeion, e: &gpui::ClickEvent, _, cx| {
+                                cx.stop_propagation();
+                                if e.click_count() == 1 {
+                                    odeion.row_shortcut(ix, false, cx);
+                                }
+                            })),
+                    )
                     .child(
                         div()
                             .flex_1()
                             .min_w_0()
                             .flex()
-                            .items_center()
-                            .gap_2()
+                            .flex_col()
+                            .line_height(relative(1.3))
                             .child(
                                 div()
-                                    .truncate()
-                                    .when(selected, |d| d.font_weight(gpui::FontWeight::MEDIUM))
-                                    .text_color(rgb(if playing { t().accent_text } else { t().text }))
-                                    .child(track.title.clone()),
+                                    .flex()
+                                    .items_center()
+                                    .gap_2()
+                                    .child(
+                                        div()
+                                            .min_w_0()
+                                            .truncate()
+                                            .font_weight(gpui::FontWeight::MEDIUM)
+                                            .text_color(rgb(if playing { t().accent_text } else { t().text }))
+                                            .child(track.title.clone()),
+                                    )
+                                    .children((variations > 0).then(|| {
+                                        div().flex_none().font_family(MONO).text_xs().text_color(rgb(t().text_dim))
+                                            .child(format!("+{variations}"))
+                                    })),
                             )
-                            // How many other recordings the song has.
-                            .children((variations > 0).then(|| {
-                                div()
-                                    .flex_none()
-                                    .font_family(MONO)
-                                    .text_xs()
-                                    .text_color(rgb(t().text_dim))
-                                    .child(format!("+{variations}"))
-                            })),
+                            .when(show_artist, |d| d.child(
+                                div().flex().min_w_0().child(
+                                    div()
+                                        .id(("artist", ix))
+                                        .truncate()
+                                        .text_sm()
+                                        .text_color(rgb(t().text_dim))
+                                        .cursor_pointer()
+                                        .hover(|d| d.text_color(rgb(t().accent_text)).underline())
+                                        .slow_tooltip(self.tip("Only this artist", &[Action::Artist]))
+                                        .on_click(cx.listener(move |odeion, _, _, cx| {
+                                            cx.stop_propagation();
+                                            odeion.selected = ix;
+                                            odeion.act(Action::Artist, cx);
+                                        }))
+                                        .child(track.artist.clone()),
+                                ),
+                            )),
                     )
-                    // The artist, styled like the album beside it. It opens the artist
-                    // view, as ⇧⌘A does.
-                    .when(show_artist, |d| {
-                        d.child(
-                            div().w(relative(0.24)).flex_none().min_w_0().flex().child(
-                                div()
-                                    .id(("artist", ix))
-                                    .truncate()
-                                    .text_sm()
-                                    .text_color(rgb(t().text_dim))
-                                    .cursor_pointer()
-                                    .hover(|d| d.text_color(rgb(t().accent_text)).underline())
-                                    .slow_tooltip(self.tip("Only this artist", &[Action::Artist]))
-                                    .on_click(cx.listener(move |odeion, _, _, cx| {
-                                        cx.stop_propagation();
-                                        odeion.selected = ix;
-                                        odeion.act(Action::Artist, cx);
-                                    }))
-                                    .child(track.artist.clone()),
-                            ),
-                        )
-                    })
                     // The album name opens the album view, as ⌘A does.
                     .children(album.map(|album| {
                         div()
-                            .w(relative(0.24))
-                            .flex_none()
+                            .flex_1()
                             .min_w_0()
                             .flex()
                             .child(
@@ -5241,6 +5256,30 @@ impl Odeion {
                     }))
                     .child(
                         div()
+                            .id(("practice-song", ix))
+                            .flex_none()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .gap_1()
+                            .h(px(38.))
+                            .w(px(if in_playlist || compact { 36. } else { 96. }))
+                            .rounded_md()
+                            .cursor_pointer()
+                            .text_sm()
+                            .text_color(rgb(t().accent_text))
+                            .hover(|d| d.bg(rgb(t().accent_soft)))
+                            .when(!playing && !selected, |d| d.opacity(0.).group_hover("song-row", |s| s.opacity(1.)))
+                            .child(ui::icon("audio-waveform", 16., t().accent))
+                            .when(!in_playlist && !compact, |d| d.child("Practice"))
+                            .slow_tooltip(self.tip(if playing { "Open Practice" } else { "Play and open Practice" }, &[]))
+                            .on_click(cx.listener(move |odeion, _, _, cx| {
+                                cx.stop_propagation();
+                                odeion.row_shortcut(ix, true, cx);
+                            })),
+                    )
+                    .child(
+                        div()
                             .w(px(52.))
                             .flex_none()
                             .flex()
@@ -5253,13 +5292,12 @@ impl Odeion {
                     // A fixed width, so the columns line up with or without icons.
                     .child(
                         div()
-                            .w(px(if in_playlist { 188. } else { 104. }))
+                            .w(px((button + 4.) * if in_playlist { 6. } else { 3. } - 4.))
                             .flex_none()
                             .flex()
                             .items_center()
                             .justify_end()
                             .gap_1()
-                            .when(playing, |d| d.child(ui::icon("music", 14., t().accent)))
                             // Songs move only in the playlist's own order, not a sorted one.
                             .when(in_playlist && self.playlist_sort.is_none(), |d| {
                                 d.child(listed("playlist-up", "chevron-up", "Move up", Action::PlaylistMove(true)))
@@ -5268,12 +5306,11 @@ impl Odeion {
                             .when(in_playlist, |d| {
                                 d.child(listed("playlist-remove", "x", "Remove from the playlist", Action::PlaylistRemove))
                             })
-                            // Queued songs show it; others when highlighted or under the
-                            // pointer, to click.
+                            // Queue and favourite stay visible while browsing.
                             .child(
                                 div()
                                     .id(("queue", ix))
-                                    .size(px(24.))
+                                    .size(px(button))
                                     .flex_none()
                                     .flex()
                                     .items_center()
@@ -5281,10 +5318,7 @@ impl Odeion {
                                     .rounded_md()
                                     .cursor_pointer()
                                     .hover(|d| d.bg(rgb(t().hover)))
-                                    .when(!queued && !selected, |d| {
-                                        d.opacity(0.).group_hover("song-row", |s| s.opacity(1.))
-                                    })
-                                    .child(ui::icon("list-plus", 14., if queued { t().accent } else { t().text_dim }))
+                                    .child(ui::icon("list-plus", 16., if queued { t().accent } else { t().text_dim }))
                                     .slow_tooltip(self.tip(if queued { "Queued" } else { "Queue it" }, &[Action::Queue(false)]))
                                     .on_click(cx.listener(move |odeion, _, _, cx| {
                                         cx.stop_propagation();
@@ -5297,7 +5331,7 @@ impl Odeion {
                             .child(
                                 div()
                                     .id(("queue-next", ix))
-                                    .size(px(24.))
+                                    .size(px(button))
                                     .flex_none()
                                     .flex()
                                     .items_center()
@@ -5314,14 +5348,12 @@ impl Odeion {
                                         odeion.act(Action::Queue(true), cx);
                                     })),
                             )
-                            // A favourite's star always shows; others' when the row is
-                            // highlighted or under the pointer, to click. A backing track
-                            // has none, only its room, so the rows line up.
-                            .when(!can_favorite, |d| d.child(div().size(px(24.)).flex_none()))
+                            // Reserve the same space on backing tracks, which have no star.
+                            .when(!can_favorite, |d| d.child(div().size(px(button)).flex_none()))
                             .when(can_favorite, |d| d.child(
                                 div()
                                     .id(("star", ix))
-                                    .size(px(24.))
+                                    .size(px(button))
                                     .flex_none()
                                     .flex()
                                     .items_center()
@@ -5329,12 +5361,9 @@ impl Odeion {
                                     .rounded_md()
                                     .cursor_pointer()
                                     .hover(|d| d.bg(rgb(t().hover)))
-                                    .when(!favorite && !selected, |d| {
-                                        d.opacity(0.).group_hover("song-row", |s| s.opacity(1.))
-                                    })
                                     .child(ui::icon(
                                         "star",
-                                        14.,
+                                        16.,
                                         if favorite { t().accent } else { t().text_dim },
                                     ))
                                     .slow_tooltip(self.tip(
@@ -5369,8 +5398,10 @@ impl Odeion {
         };
         let progress = (self.tagging.is_some() && self.tags_total > 0)
             .then(|| read as f32 / self.tags_total as f32);
-        div()
+        let search = div()
             .id("search")
+            .flex_1()
+            .min_w_0()
             .relative()
             .flex()
             .items_center()
@@ -5427,6 +5458,8 @@ impl Odeion {
             .child(
                 div()
                     .flex_1()
+                    .min_w_0()
+                    .overflow_hidden()
                     .flex()
                     .items_center()
                     .font_family(MONO)
@@ -5460,7 +5493,8 @@ impl Odeion {
             .when(!self.query.is_empty(), |d| d.child(self.tool("search-clear", "x", "Clear the search", Action::Clear, false, cx)))
             .child(
                 div()
-                    .font_family(MONO)
+                    .min_w_0()
+                    .truncate()
                     .text_xs()
                     .text_color(rgb(t().text_dim))
                     .child(status),
@@ -5474,10 +5508,20 @@ impl Odeion {
                     .right(px(12.))
                     .h(px(2.))
                     .child(div().h_full().w(relative(done)).rounded_full().bg(rgb(t().accent)))
-            }))
+            }));
+        div().flex().items_center().gap_2().flex_none().child(search).child(
+            self.tool("library-shuffle", "shuffle", "Shuffle", Action::Shuffle, self.shuffle, cx)
+                .w_auto()
+                .h(px(44.))
+                .px_3()
+                .gap_2()
+                .text_sm()
+                .text_color(rgb(if self.shuffle { t().accent_text } else { t().text }))
+                .child("Shuffle"),
+        )
     }
 
-    fn render_now(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_now(&self, width: f32, cx: &mut Context<Self>) -> impl IntoElement {
         let position = self.audio.position();
         let duration = self.audio.duration;
         let fraction = |d: Duration| match duration {
@@ -5498,19 +5542,17 @@ impl Odeion {
             }
         };
         let bar = self.bar.clone();
-        let time = if self.audio.loading() {
-            "opening…".to_string()
-        } else {
-            format!(
-                "{} / {}{}",
-                ui::clock(position),
-                duration.map_or("–".to_string(), ui::clock),
-                match (self.speed.now(), self.speed.pitch()) {
-                    (100, 0) => String::new(),
-                    (p, 0) => format!(" at {p}%"),
-                    (p, c) => format!(" at {p}%, {}", crate::speed::pitch_label(c)),
-                }
-            )
+        let playing = self.audio.playing();
+        let play_action = if self.now.is_some() { Action::Toggle } else { Action::Play };
+        let recording = self.current_variation().map_or("Original song", |v| v.label.as_str());
+        let recording = match self.speed.pitch() {
+            0 => recording.to_owned(),
+            cents => format!("{recording} · {}", crate::speed::pitch_label(cents)),
+        };
+        let restart = match (self.marker(), looping.start) {
+            (Some(_), _) => "Play from the marker",
+            (_, Some(_)) => "Play from the loop start",
+            _ => "Play from the beginning",
         };
         let loop_label = match (looping.start, looping.end) {
             (_, Some(end)) => format!(
@@ -5526,9 +5568,9 @@ impl Odeion {
         let progress = div()
             .id("progress")
             .slower_tooltip(self.tip("Click to jump, drag a loop edge or the marker", &[]))
-            .children(duration.map(|d| edge_grips(looping, self.marker(), Duration::ZERO, d)).into_iter().flatten())
+            .children(duration.map(|d| edge_grips(looping, self.marker(), Duration::ZERO, d, false)).into_iter().flatten())
             .relative()
-            .h(px(16.))
+            .h(px(32.))
             .flex()
             .items_center()
             .cursor_pointer()
@@ -5581,6 +5623,10 @@ impl Odeion {
                             .bg(rgb(t().loops))
                             .opacity(if looping.off { 0.15 } else { 0.45 })
                     }))
+                    .when(duration.is_some(), |d| d.child(
+                        div().absolute().left(relative(fraction(position))).ml(px(-5.)).top(px(-3.))
+                            .size(px(10.)).rounded_full().bg(rgb(t().accent_fill)),
+                    ))
                     // The marker, where o plays from: a line with a small flag.
                     .children(self.marker().into_iter().flat_map(|m| {
                         let at = || div().absolute().top(px(-5.)).left(relative(fraction(m))).bg(rgb(t().marker));
@@ -5601,11 +5647,34 @@ impl Odeion {
         // A backing track can't be a favourite (`None`).
         let favorite = self.now.as_ref().map(|n| self.can_favorite(&n.path).then(|| self.favorites.contains(&n.path)));
         let (favorite, marker) = (favorite.flatten(), self.marker().is_some());
+        // Equal flexible wings keep Play at the window centre even with long tags.
+        let wing = || div().flex_1().min_w_0().flex().items_center().gap_2().overflow_hidden();
+        let compact = width < 800.;
+        let side = |id, icon, label, tip, action, lit, cx: &mut Context<Self>| {
+            self.big(id, icon, label, tip, action, lit, cx)
+                .flex_col().gap_1().px_0().w(px(if compact { 68. } else { 92. })).h(px(58.))
+        };
+        let transport = div().flex().flex_none().items_center().gap_2()
+            .child(side("restart", "rotate-ccw", "Restart", restart, Action::FromLoopStart, false, cx))
+            .child(
+                div().id("toggle").size(px(68.)).flex_none().rounded_full()
+                    .flex().items_center().justify_center().cursor_pointer()
+                    .bg(rgb(t().accent_fill))
+                    .hover(|d| d.shadow_md())
+                    .active(|d| d.opacity(0.8))
+                    .child(ui::icon(if playing { "pause-solid" } else { "play-solid" }, 32., t().on_accent))
+                    .slow_tooltip(self.tip(if playing { "Pause" } else { "Play" }, &[play_action]))
+                    .on_click(cx.listener(move |odeion, _, _, cx| odeion.act(play_action, cx))),
+            )
+            .child(side("loop", "repeat", if looping.looping() { "Loop on" } else { "Loop off" },
+                "Loop on or off, keeping its edges", Action::LoopSwitch, looping.looping(), cx));
         div()
             .flex()
             .flex_col()
-            .gap_3()
-            .p_4()
+            .flex_none()
+            .gap_1()
+            .px_4()
+            .py_2()
             .rounded_lg()
             .bg(rgb(t().surface))
             // Right-click: the playing song's menu, with its loop and marker.
@@ -5623,95 +5692,47 @@ impl Odeion {
                 div()
                     .flex()
                     .items_center()
-                    .gap_4()
-                    .child(cover(self.now.as_ref().and_then(|t| t.cover.clone()), 64.))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .flex()
-                            .flex_col()
-                            .child(
-                                div()
-                                    .truncate()
-                                    .text_lg()
-                                    .font_weight(gpui::FontWeight::MEDIUM)
-                                    .text_color(rgb(t().text))
-                                    .child(title),
-                            )
-                            .child(self.now_subtitle(artist, cx)),
-                    )
-                    // As + does: the song highlighted in the library, the playing one in
-                    // practice. The picker names the song before anything is added.
-                    .child(pill().child(self.tool(
-                        "add-to-playlist",
-                        "list-music",
-                        if self.practice { "Add the playing song to a playlist" } else { "Add the highlighted song to a playlist" },
-                        Action::AddToPlaylist,
-                        false,
-                        cx,
-                    )))
-                    .child(
-                        pill()
-                            .child(self.tool("previous", "skip-back", "Previous song", Action::Previous, false, cx))
-                            .child(self.tool(
-                                "toggle",
-                                if self.audio.playing() { "pause" } else { "play" },
-                                "Play or pause",
-                                Action::Toggle,
-                                false,
-                                cx,
-                            ))
-                            .child(self.tool("next", "skip-forward", "Next song", Action::Next, false, cx))
-                            .child(self.tool("shuffle", "shuffle", "Shuffle", Action::Shuffle, self.shuffle, cx)),
-                    )
-                    .child(
-                        pill()
-                            .child(self.tool("loop-start", "loop-start", "Loop starts here", Action::LoopStart, false, cx))
-                            .child(self.tool("loop-end", "loop-end", "Loop ends here", Action::LoopEnd, false, cx))
-                            .child(self.tool(
-                                "loop",
-                                "repeat",
-                                "Loop on or off, keeping its edges",
-                                Action::LoopSwitch,
-                                looping.looping(),
-                                cx,
-                            )),
-                    )
+                    .gap_2()
+                    .h(px(72.))
+                    .child(wing()
+                        .when(!compact, |d| d.child(cover(self.now.as_ref().and_then(|t| t.cover.clone()), 60.)))
+                        .child(div().flex_1().min_w_0().flex().flex_col()
+                            .child(div().truncate().text_lg().font_weight(gpui::FontWeight::MEDIUM).child(title))
+                            .child(self.now_subtitle(artist, cx))
+                            .when(self.now.is_some(), |d| d.child(div().truncate().text_xs().text_color(rgb(t().text_dim)).child(recording)))))
+                    .child(transport)
+                    .child(wing().justify_end()
+                        .child(self.speed_control(width < 680., cx))
+                        .when(width >= 760., |d| d.child(self.tool("trainer", "trending-up",
+                            "Speed trainer · right-click for settings", Action::Trainer, self.training.is_some(), cx)
+                            .size(px(42.))
+                            .when(width >= 920., |d| d.w_auto().px_2().gap_2().text_sm().child("Trainer"))
+                            .on_mouse_down(MouseButton::Right, opens_menu(Menu::speed, cx))))),
             )
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_3()
-                    .child(progress.flex_1())
-                    .child(self.speed_control(cx))
-                    .child(self.volume_slider(cx)),
-            )
-            .child(
-                div()
-                    .flex()
-                    .justify_between()
-                    .font_family(MONO)
-                    .text_xs()
-                    .text_color(rgb(t().text_dim))
-                    .child(time)
-                    // What odeion just did ("queued, 3rd") shows here for a few seconds,
-                    // in place of the loop.
-                    .child(match &self.message {
-                        // Errors with an alert in front, so they don't rest on red alone.
-                        Some((text, error)) => div()
-                            .flex()
-                            .items_center()
-                            .gap_1()
-                            .text_color(rgb(if *error { t().danger } else { t().accent_text }))
+            .child(div().flex().items_center().gap_2().font_family(MONO).text_xs().text_color(rgb(t().text_dim))
+                .child(self.tool("previous", "skip-back", "Previous song", Action::Previous, false, cx))
+                .child(self.tool("next", "skip-forward", "Next song", Action::Next, false, cx))
+                .child(self.tool("shuffle", "shuffle", "Shuffle", Action::Shuffle, self.shuffle, cx))
+                .child(if self.audio.loading() { "opening…".into() } else { ui::clock(position) })
+                .child(progress.flex_1())
+                .child(duration.map_or_else(|| "–".to_string(), ui::clock))
+                .child(self.volume_slider(cx)))
+            .child(div().flex().items_center().gap_2().text_xs().text_color(rgb(t().text_dim))
+                .child(self.tool("add-to-playlist", "list-music",
+                    if self.practice || self.scales_open { "Add the playing song to a playlist" } else { "Add the highlighted song to a playlist" },
+                    Action::AddToPlaylist, false, cx))
+                .when(width < 760., |d| d.child(self.tool("trainer-compact", "trending-up", "Speed trainer", Action::Trainer, self.training.is_some(), cx)))
+                .child(div().flex_1().min_w_0().flex().items_center().gap_1()
+                    .when_some(self.message.as_ref(), |d, (text, error)| {
+                        d.text_color(rgb(if *error { t().danger } else { t().accent_text }))
                             .when(*error, |d| d.child(ui::icon("circle-alert", 12., t().danger)))
-                            .child(text.clone()),
-                        None => div()
-                            .text_color(rgb(if looping.looping() { t().loop_text } else { t().text_dim }))
-                            .child(loop_label),
-                    }),
-            )
+                            .child(div().id("player-message").truncate().child(text.clone())
+                                .slow_tooltip(self.tip(text.clone(), &[])))
+                    }))
+                .child(div().font_family(MONO).text_color(rgb(if looping.looping() { t().loop_text } else { t().text_dim })).child(loop_label))
+                .child(self.tool("loop-start", "loop-start", "Loop starts here", Action::LoopStart, false, cx))
+                .child(self.tool("loop-end", "loop-end", "Loop ends here", Action::LoopEnd, false, cx)))
+
     }
 }
 
@@ -5975,7 +5996,7 @@ impl Odeion {
     /// The practice view: the whole song as a loudness contour with the shown stretch
     /// boxed, and below it that stretch in detail, the loop on it. Both take clicks and
     /// drags like the progress bar.
-    fn render_practice(&self, at: Duration, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_practice(&self, at: Duration, width: f32, height: f32, cx: &mut Context<Self>) -> impl IntoElement {
         let t = t();
         let looping = self.audio.looping;
         let wave = self
@@ -6010,32 +6031,50 @@ impl Odeion {
             self.first_key(Action::Play, keys::Mode::Library),
         );
         let beats = self.beats_now();
-        let mut about = format!("{:.1} s shown", (to - from).as_secs_f64());
-        if self.current_variation().is_some_and(|v| v.offset.is_none()) {
-            about.push_str(", its own timeline");
+        // Queue focus temporarily borrows the Library sidebar for its keyboard cursor.
+        let sidebar = if self.queue_at.is_some() {
+            260.
+        } else if !self.sidebar {
+            48.
+        } else if width < 960. {
+            190.
+        } else {
+            216.
+        };
+        let current = self.region_in_play();
+        let title = self.recording().and_then(|r| self.regions.of(&r).get(current?).map(|s| s.name.clone()))
+            .unwrap_or_else(|| if looping.active() { "Loop" } else { "Practice" }.to_string());
+        let mut about = Vec::new();
+        if let (Some(end), Some(b)) = (looping.end, beats.as_ref()) {
+            let start = looping.start.unwrap_or_default();
+            let count = b.times.iter().filter(|&&x| x >= start && x < end).count();
+            if count > 0 {
+                about.push(format!("{count} beats"));
+            }
         }
         if let Some(bpm) = beats.as_ref().and_then(|b| b.tempo_at(at)) {
-            about.push_str(&format!(", about {bpm:.0} BPM here"));
+            about.push(format!("{bpm:.0} BPM"));
+        } else if self.grid && beats.is_none() && song.is_some() {
+            about.push("Finding beats…".into());
         }
-        if self.grid {
-            about.push_str(if beats.is_some() { ", grid on" } else { ", grid on (finding beats…)" });
+        if self.current_variation().is_some_and(|v| v.offset.is_none()) {
+            about.push("Own timeline".into());
         }
-        if self.speed.now() != 100 {
-            about.push_str(&format!(", at {}% speed", self.speed.now()));
-        }
-        if self.speed.pitch() != 0 {
-            about.push_str(&format!(", pitch {}", crate::speed::pitch_label(self.speed.pitch())));
-        }
-        let toolbar = self.practice_toolbar(about, cx);
+        about.push(format!("{:.1} s shown", (to - from).as_secs_f64()));
+        let toolbar = self.practice_toolbar(title, about.join(" · "), width - sidebar - 48., cx);
         let lane = self.region_lane(song.unwrap_or(self.span), cx);
         let detail_lane = self.detail_lane(from, to, cx);
-        let panel = self.section_panel(cx);
+        let panel = if self.queue_at.is_some() {
+            self.render_sidebar(cx).into_any_element()
+        } else {
+            self.section_panel(sidebar, current, cx)
+        };
         let edges: Vec<Duration> = self
             .recording()
             .map(|r| self.regions.of(&r).iter().flat_map(|s| [s.start, s.end]).collect())
             .unwrap_or_default();
-        let loop_bar = self.loop_bar(cx);
-        let lanes = self.stem_lanes(song.unwrap_or(self.span), at, cx);
+        let loop_bar = self.loop_bar(width - sidebar - 48., cx);
+        let lanes = self.stem_lanes(song.unwrap_or(self.span), at, height, cx);
         // The overview's box, what the detail shows, is grabbed to move that view.
         let boxed = |view: &Painting| {
             let (song, (from, to)) = (view.to.as_secs_f64().max(1e-3), view.boxed?);
@@ -6056,6 +6095,7 @@ impl Odeion {
         let strip = |id: &'static str, strip: &Strip, view: Painting| {
             let right = strip.clone();
             let overview = view.boxed.is_some();
+            let grips = (!overview).then(|| edge_grips(view.looping, view.marker, view.from, view.to, true));
             div()
                 .id(id)
                 .slower_tooltip(self.tip(
@@ -6063,9 +6103,6 @@ impl Odeion {
                     &[],
                 ))
                 .children(boxed(&view))
-                // The overview only shows the loop and the marker; they're moved on the
-                // detail, so only it shows the resize cursor over them.
-                .children((!overview).then(|| edge_grips(view.looping, view.marker, view.from, view.to)).into_iter().flatten())
                 // Up and down zooms, as - and = do: a mouse notch is about one step, and a
                 // trackpad's many small deltas add up to the same. Sideways moves the view
                 // along the song and stops it following.
@@ -6098,6 +6135,7 @@ impl Odeion {
                     cx.listener(move |odeion, e, _, cx| odeion.strip_menu(&right, e, cx)),
                 )
                 .child(paint_wave(strip.clone(), view).absolute().size_full())
+                .children(grips.into_iter().flatten())
         };
         let common = Painting {
             wave: wave.clone(),
@@ -6152,40 +6190,80 @@ impl Odeion {
             ))
             .child(loop_bar)
             .children(lanes);
-        div().flex_1().min_h_0().flex().gap_3().child(column).children(panel)
+        div().flex_1().min_h_0().flex().gap_3().child(panel).child(column)
     }
 
-    /// Beside the practice view, a jump list of the recording's sections in order: name
-    /// and where it starts. A click jumps to one, a double-click loops it, a right-click
-    /// opens its menu. It folds away to a button. Nothing when there are none.
-    fn section_panel(&self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
+    /// Recordings and sections share one scrolling list. Leave the sidebar toggle
+    /// and Save section in reach even with many variations or a long set of sections.
+    fn section_panel(&self, width: f32, current: Option<usize>, cx: &mut Context<Self>) -> gpui::AnyElement {
         let t = t();
-        let recording = self.recording()?;
-        let list = self.regions.of(&recording).to_vec();
-        if list.is_empty() {
-            return None;
+        let toggle = self.tool("practice-sidebar", "panel-left",
+            if self.sidebar { "Collapse the sidebar" } else { "Show recordings and sections" },
+            Action::Sidebar, false, cx).h(px(36.));
+        let panel = div().w(px(width)).flex_none().flex().flex_col().p_2().rounded_lg().bg(rgb(t.surface));
+        let navigation = div().flex().flex_none().items_center().justify_center().gap_1()
+            .when(!self.sidebar, |d| d.flex_col())
+            .child(self.tool("section-prev", "region-prev", "Previous section", Action::Region(false), false, cx).h(px(38.)))
+            .child(self.tool("section-start", "rotate-ccw", "Play from the start of this section (or the loop)", Action::SectionStart, false, cx)
+                .h(px(38.)).when(self.sidebar, |d| d.w_auto().px_2().gap_1().text_sm().child("Start")))
+            .child(self.tool("section-next", "region-next", "Next section", Action::Region(true), false, cx).h(px(38.)));
+        if !self.sidebar {
+            return panel.child(toggle).child(navigation).into_any_element();
         }
-        let fold = |odeion: &mut Odeion, _: &gpui::ClickEvent, _: &mut Context<Odeion>| {
-            odeion.sections_collapsed = !odeion.sections_collapsed;
-        };
-        // Folded, the button sits where the open panel's chevron does.
-        if self.sections_collapsed {
-            return Some(
-                div()
-                    .flex_none()
-                    .p_2()
-                    .rounded_lg()
-                    .bg(rgb(t.surface))
-                    .child(self.button("sections-open", "chevron-left", "Show the sections", &[], false, cx, fold))
-                    .into_any_element(),
-            );
-        }
-        // The whole header folds it away.
         let header = div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .child(toggle)
+            .child(div().flex_1().text_xs().text_color(rgb(t.text_dim)).child("Recording"))
+            .child(self.tool("add-variation", "layers-plus", "Add a variation (or drop files here)", Action::AddVariation, false, cx))
+            .when(self.variation > 0, |d| {
+                d.child(self.button(
+                    "remove-variation", "x", "Remove the playing variation (asks first)",
+                    &[Action::RemoveVariation], false, cx,
+                    |odeion, _, _| {
+                        let removing = odeion.removing_variation.take();
+                        odeion.remove_variation(removing, true);
+                    },
+                ))
+            });
+        let recordings = std::iter::once(("Original song", 0))
+            .chain(self.now.iter().flat_map(|song| self.variations.of(&song.path))
+                .map(|v| (v.label.as_str(), v.stems.len())));
+        let recording_rows = recordings.enumerate().map(|(i, (name, stems))| {
+            let lit = self.variation == i;
+            div()
+                .id(("recording", i))
+                .h(px(40.))
+                .flex_none()
+                .px_2()
+                .flex()
+                .items_center()
+                .gap_2()
+                .rounded_md()
+                .cursor_pointer()
+                .map(|d| lit_cues(d, lit))
+                .hover(|d| d.bg(rgb(t.hover)))
+                .text_sm()
+                .when(lit, |d| d.font_weight(gpui::FontWeight::MEDIUM))
+                .text_color(rgb(if lit { t.accent_text } else { t.text_dim }))
+                .child(ui::icon(if i == 0 { "music" } else { "layers" }, 14., if lit { t.accent } else { t.text_dim }))
+                .child(div().min_w_0().flex_1().truncate().child(name.to_string()))
+                .when(stems > 1, |d| d.child(div().text_xs().child(stems.to_string())))
+                .slow_tooltip(self.tip(format!("Play {name}"), &[Action::Variation]))
+                .on_click(cx.listener(move |odeion, _, _, cx| {
+                    odeion.select_recording(i);
+                    cx.notify();
+                }))
+        });
+        let list = self.recording().map(|r| self.regions.of(&r)).unwrap_or_default();
+        let folded = self.sections_collapsed;
+        let sections = div()
             .id("sections-fold")
             .flex_none()
-            .h(px(28.))
-            .pl_2()
+            .mt_3()
+            .h(px(36.))
+            .px_2()
             .flex()
             .items_center()
             .justify_between()
@@ -6193,23 +6271,25 @@ impl Odeion {
             .cursor_pointer()
             .hover(|d| d.bg(rgb(t.hover)))
             .child(div().text_xs().text_color(rgb(t.text_dim)).child("Sections"))
-            .child(div().w(px(32.)).flex().justify_center().child(ui::icon("chevron-right", 16., t.text)))
-            .slow_tooltip(self.tip("Fold the sections away", &[]))
-            .on_click(cx.listener(move |odeion, e, _, cx| {
-                fold(odeion, e, cx);
+            .child(ui::icon(if folded { "chevron-right" } else { "chevron-down" }, 16., t.text_dim))
+            .on_click(cx.listener(|odeion, _, _, cx| {
+                odeion.sections_collapsed = !odeion.sections_collapsed;
                 cx.notify();
             }));
-        let rows = list.into_iter().enumerate().map(|(i, region)| {
+        let rows = list.iter().enumerate().map(|(i, region)| {
+            let lit = current == Some(i);
             div()
                 .id(("section-row", i))
                 .flex_none()
-                .h(px(36.))
+                .h(px(40.))
                 .px_2()
                 .flex()
                 .items_center()
                 .gap_2()
                 .rounded_md()
                 .cursor_pointer()
+                .map(|d| lit_cues(d, lit))
+                .slower_tooltip(self.tip(format!("{} · Click to jump, double-click to loop", region.name), &[]))
                 .hover(|d| d.bg(rgb(t.hover)))
                 .child(
                     div()
@@ -6217,7 +6297,8 @@ impl Odeion {
                         .min_w_0()
                         .truncate()
                         .text_sm()
-                        .text_color(rgb(t.text))
+                        .when(lit, |d| d.font_weight(gpui::FontWeight::MEDIUM))
+                        .text_color(rgb(if lit { t.accent_text } else { t.text }))
                         .child(region.name.clone()),
                 )
                 .child(
@@ -6225,7 +6306,7 @@ impl Odeion {
                         .flex_none()
                         .font_family(MONO)
                         .text_xs()
-                        .text_color(rgb(t.text_dim))
+                        .text_color(rgb(if lit { t.accent_text } else { t.text_dim }))
                         .child(ui::clock(region.start)),
                 )
                 .on_click(cx.listener(move |odeion, e: &gpui::ClickEvent, _, cx| {
@@ -6240,30 +6321,62 @@ impl Odeion {
                     }),
                 )
         });
-        Some(
-            div()
-                .id("sections")
-                .w(px(240.))
-                .flex_none()
-                .flex()
-                .flex_col()
-                .gap_1()
-                .p_2()
-                .rounded_lg()
-                .bg(rgb(t.surface))
-                .overflow_y_scroll()
-                .child(header)
-                .children(rows)
-                .child(div().px_2().pt_1().text_xs().text_color(rgb(t.text_dim)).child("Click jumps, double-click loops"))
-                .into_any_element(),
-        )
+        panel
+            .child(header)
+            .child(
+                div()
+                    .id("sections")
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .flex_col()
+                    .overflow_y_scroll()
+                    .children(recording_rows)
+                    .child(sections)
+                    .when(!folded, |d| d.children(rows))
+                    .when(!folded && list.is_empty(), |d| {
+                        d.child(div().px_2().text_xs().text_color(rgb(t.text_dim)).child("Draw a loop to save your first section."))
+                    }),
+            )
+            .child(navigation)
+            .child(self.tool("save-section", "bookmark-plus", "Save the loop as a section, or rename it", Action::SaveRegion, false, cx)
+                .w_full().h(px(40.)).gap_2().text_sm().text_color(rgb(t.accent_text)).child("Save section"))
+            .into_any_element()
+    }
+
+    /// Short labels keep the mixer columns aligned and leave space for the waveform.
+    fn stem_switch(&self, i: usize, name: &str, action: Action, lit: bool, cx: &mut Context<Self>) -> Stateful<Div> {
+        let t = t();
+        let (id, letter, verb) = if matches!(action, Action::Mute(_)) {
+            ("mute", "M", "Mute")
+        } else {
+            ("solo", "S", "Solo")
+        };
+        div()
+            .id((id, i))
+            .flex_none()
+            .size(px(34.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded_md()
+            .cursor_pointer()
+            .text_sm()
+            .font_weight(gpui::FontWeight::MEDIUM)
+            .bg(rgb(t.raised))
+            .text_color(rgb(if lit { t.accent_text } else { t.text_dim }))
+            .map(|d| lit_cues(d, lit))
+            .hover(|d| d.bg(rgb(t.hover)))
+            .child(letter)
+            .slow_tooltip(self.tip(format!("{verb} {name}"), &[action]))
+            .on_click(cx.listener(move |odeion, _, _, cx| odeion.act(action, cx)))
     }
 
     /// A stem set's stems, a lane each: number, name, mute and solo buttons, and the
     /// stem's waveform over the whole song, so a part can be found anywhere in it
     /// (the overview above already boxes the detail's stretch). A click in a lane moves the playhead there, like
     /// the overview. Dimmed when the stem isn't heard.
-    fn stem_lanes(&self, song: Duration, at: Duration, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
+    fn stem_lanes(&self, song: Duration, at: Duration, height: f32, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
         let t = t();
         let variation = self.current_variation()?;
         if self.stem_waves.len() < 2 || self.stem_waves.len() != variation.stems.len() {
@@ -6277,11 +6390,12 @@ impl Odeion {
                 .flex()
                 .items_center()
                 .gap_2()
-                .h(px(30.))
+                .h(px(39.))
+                .flex_none()
                 .child(
                     div()
                         .id(("stem", i))
-                        .w(px(190.))
+                        .w(px(296.))
                         .flex_none()
                         .flex()
                         .gap_1()
@@ -6291,7 +6405,7 @@ impl Odeion {
                         .rounded_md()
                         .overflow_hidden()
                         .bg(rgb(t.surface))
-                        .text_xs()
+                        .text_sm()
                         .text_color(rgb(if muted {
                             t.text_disabled
                         } else if heard {
@@ -6306,53 +6420,40 @@ impl Odeion {
                                 cx.notify();
                             }),
                         )
-                        // The number and name are the level's slider, filled to it.
+                        .child(div().pl_2().font_family(MONO).text_xs().text_color(rgb(t.text_dim)).child((i + 1).to_string()))
                         .child(
-                            self.level_area(("stem-level", i), Slider::Stem(i), rgb(t.level), false, cx)
-                                .slow_tooltip(self.tip(
-                                    format!("{name} at {:.0}%: drag across or scroll to change; right-click for more", self.level(Slider::Stem(i)) * 100.),
-                                    &[],
-                                ))
+                            div()
                                 .flex_1()
                                 .min_w_0()
-                                .h_full()
-                                .pl_2()
-                                .flex()
-                                .items_center()
-                                .gap_1()
-                                .child(div().w(px(14.)).font_family(MONO).text_color(rgb(t.text_dim)).child((i + 1).to_string()))
-                                // Soloed: an S badge and a heavier name, not the lit button alone.
-                                .when(soloed, |d| {
-                                    d.child(
-                                        div()
-                                            .flex_none()
-                                            .px_1()
-                                            .rounded_sm()
-                                            .bg(rgb(t.accent_fill))
-                                            .font_family(MONO)
-                                            .font_weight(gpui::FontWeight::MEDIUM)
-                                            .text_color(rgb(t.on_accent))
-                                            .child("S"),
-                                    )
-                                })
+                                .truncate()
+                                .when(soloed, |d| d.font_weight(gpui::FontWeight::MEDIUM))
+                                .child(name.clone()),
+                        )
+                        .child(
+                            div()
+                                .w(px(84.))
+                                .flex_none()
+                                .mr_1()
+                                // Scrolling a level must not also move the mixer under the mouse.
+                                .on_scroll_wheel(|_, _, cx| cx.stop_propagation())
                                 .child(
-                                    div()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .truncate()
-                                        .when(soloed, |d| d.font_weight(gpui::FontWeight::MEDIUM))
-                                        .child(name.clone()),
+                                    self.level_area(("stem-level", i), Slider::Stem(i), rgb(t.accent), cx)
+                                        .slow_tooltip(self.tip(
+                                            format!("{name} at {:.0}%: drag or scroll to change; right-click for more", self.level(Slider::Stem(i)) * 100.),
+                                            &[],
+                                        ))
+                                        .h(px(34.))
+                                        .rounded_md()
+                                        .hover(|d| d.bg(rgb(t.level)))
+                                        .opacity(if heard { 1. } else { 0.55 })
+                                        .child(
+                                            div().absolute().top(px(10.)).left(relative(self.level(Slider::Stem(i))))
+                                                .ml(px(-7.)).size(px(14.)).rounded_full().bg(rgb(t.accent)),
+                                        ),
                                 ),
                         )
-                        .child(self.tool(
-                            ("mute", i),
-                            if muted { "volume-x" } else { "volume-2" },
-                            &format!("Mute {name}"),
-                            Action::Mute(i),
-                            muted,
-                            cx,
-                        ))
-                        .child(self.tool(("solo", i), "headphones", &format!("Solo {name}"), Action::Solo(i), soloed, cx)),
+                        .child(self.stem_switch(i, name, Action::Mute(i), muted, cx))
+                        .child(self.stem_switch(i, name, Action::Solo(i), soloed, cx)),
                 )
                 .child({
                     let strip = Strip::default();
@@ -6360,7 +6461,7 @@ impl Odeion {
                     div()
                         .id(("stem-wave", i))
                         .slower_tooltip(self.tip("Click to jump", &[]))
-                        .children(edge_grips(self.audio.looping, self.marker(), Duration::ZERO, song))
+                        .children(edge_grips(self.audio.looping, self.marker(), Duration::ZERO, song, false))
                         .flex_1()
                         .h_full()
                         .relative()
@@ -6399,7 +6500,17 @@ impl Odeion {
                         )
                 })
         });
-        Some(div().flex().flex_col().gap_1().children(lanes).into_any_element())
+        // Even a large stem set leaves room to grab the loop in the detail view.
+        Some(
+            div()
+                .id("stem-mixer")
+                .max_h(px((height - 550.).clamp(78., height.max(780.) * 0.4)))
+                .overflow_y_scroll()
+                .flex()
+                .flex_col()
+                .children(lanes)
+                .into_any_element(),
+        )
     }
 
     /// A section as a named block in a lane, lit while it is the one in play: a click
@@ -6554,63 +6665,23 @@ impl Odeion {
         }
     }
 
-    /// Above the waveform: which recording plays (a chip each, plus adding one), what is
-    /// shown, and the beat grid and zoom.
-    fn practice_toolbar(&self, about: String, cx: &mut Context<Self>) -> gpui::AnyElement {
+    /// Keep a full-size slider for fine speed changes. On narrow windows the
+    /// named grid and follow controls lose their labels before the zoom tools move.
+    fn practice_toolbar(&self, title: String, about: String, width: f32, cx: &mut Context<Self>) -> gpui::AnyElement {
         let t = t();
-        let names: Vec<String> = std::iter::once("Song".to_string())
-            .chain(self.now.iter().flat_map(|n| self.variations.of(&n.path).iter().map(|v| v.label.clone())))
-            .collect();
-        let chips = names.into_iter().enumerate().map(|(i, name)| {
-            let lit = self.variation == i;
-            div()
-                .id(("recording", i))
-                .h(px(28.))
-                .px_2()
-                .flex()
-                .items_center()
-                .gap_2()
-                .rounded_md()
-                .cursor_pointer()
-                .map(|d| lit_cues(d, lit))
-                .hover(|d| d.bg(rgb(t.hover)))
-                .text_sm()
-                .when(lit, |d| d.font_weight(gpui::FontWeight::MEDIUM))
-                .text_color(rgb(if lit { t.accent_text } else { t.text_dim }))
-                .child(ui::icon(if i == 0 { "music" } else { "layers" }, 14., if lit { t.accent } else { t.text_dim }))
-                .child(div().max_w(px(160.)).truncate().child(name.clone()))
-                .slow_tooltip(self.tip(format!("Play {}", if i == 0 { "the song itself".to_string() } else { name }), &[Action::Variation]))
-                .on_click(cx.listener(move |odeion, _, _, cx| {
-                    odeion.select_recording(i);
-                    cx.notify();
-                }))
-        });
+        let compact = width < 640.;
+        let info = div().id("practice-info").flex_1().min_w_0().flex().flex_col()
+            .slow_tooltip(self.tip(format!("{title} · {about}"), &[]))
+            .child(div().truncate().text_lg().font_weight(gpui::FontWeight::MEDIUM).child(title))
+            .child(div().truncate().text_xs().text_color(rgb(t.text_dim)).child(about));
         div()
             .flex()
+            .flex_none()
             .items_center()
-            .gap_3()
-            .child(
-                pill()
-                    .children(chips)
-                    .child(self.tool("add-variation", "layers-plus", "Add a variation (or drop files here)", Action::AddVariation, false, cx))
-                    .when(self.variation > 0, |d| {
-                        d.child(self.button(
-                            "remove-variation",
-                            "x",
-                            "Remove the playing variation (asks first)",
-                            &[Action::RemoveVariation],
-                            false,
-                            cx,
-                            |odeion, _, _| {
-                                let removing = odeion.removing_variation.take();
-                                odeion.remove_variation(removing, true);
-                            },
-                        ))
-                    }),
-            )
-            .child(div().flex_1().min_w_0().truncate().font_family(MONO).text_xs().text_color(rgb(t.text_dim)).child(about))
-            .child(self.pitch_control(cx))
-            // Any speed from 25 to 110%, the trainer beside it. Right-click for presets.
+            .flex_wrap()
+            .gap_2()
+            .child(info.min_w(px(80.)))
+            // Any speed from 25 to 110%. Right-click for presets.
             .child(
                 pill()
                     .id("speed-slider")
@@ -6623,81 +6694,71 @@ impl Odeion {
                     )
                     .child(div().pl_1().font_family(MONO).text_xs().text_color(rgb(t.text_dim)).child("25"))
                     .child(
-                        self.level_area("speed-level", Slider::Speed, gpui::rgb(if self.speed.on { t.accent } else { t.text_dim }), true, cx)
+                        self.level_area("speed-level", Slider::Speed, gpui::rgb(if self.speed.on { t.accent } else { t.text_dim }), cx)
                             .slow_tooltip(self.tip(
                                 format!("{}% speed: drag or scroll for any speed; right-click for presets", self.speed.now()),
                                 &[Action::Speed(false), Action::Speed(true)],
                             ))
-                            .w(px(110.))
+                            .w(px(if compact { 92. } else { 134. }))
                             .h(px(HIT))
                             .mx_1(),
                     )
                     .child(div().font_family(MONO).text_xs().text_color(rgb(t.text_dim)).child("110"))
-                    .child(self.tool(
-                        "trainer",
-                        "trending-up",
-                        "Speed trainer: the loop speeds up as it repeats; right-click for its settings",
-                        Action::Trainer,
-                        self.training.is_some(),
-                        cx,
-                    )),
+            )
+            .child(self.tool("grid", "beats", "Beat grid: loops and steps follow the beats", Action::Grid, self.grid, cx)
+                .h(px(38.)).w(px(38.)).text_sm().gap_1()
+                .text_color(rgb(if self.grid { t.accent_text } else { t.text }))
+                .when(!compact, |d| d.w_auto().px_2().child("Grid")))
+            .child(
+                self.tool(
+                    "follow",
+                    "crosshair",
+                    if self.panned.is_some() {
+                        "Follow the playhead again"
+                    } else {
+                        "Following the playhead; click to hold the view here (scrolling sideways or dragging the overview's box does too)"
+                    },
+                    Action::Follow,
+                    self.panned.is_none(),
+                    cx,
+                )
+                .h(px(38.)).w(px(38.)).text_sm().gap_1()
+                .text_color(rgb(if self.panned.is_none() { t.accent_text } else { t.text }))
+                .when(!compact, |d| d.w_auto().px_2().child("Follow")),
             )
             .child(
                 pill()
-                    .child(
-                        self.tool(
-                            "follow",
-                            "crosshair",
-                            if self.panned.is_some() {
-                                "Follow the playhead again"
-                            } else {
-                                "Following the playhead; click to hold the view here (scrolling sideways or dragging the overview's box does too)"
-                            },
-                            Action::Follow,
-                            self.panned.is_none(),
-                            cx,
-                        )
-                        .w_auto()
-                        .px_2()
-                        .gap_1()
-                        .text_sm()
-                        .when(self.panned.is_none(), |d| d.font_weight(gpui::FontWeight::MEDIUM))
-                        .text_color(rgb(if self.panned.is_none() { t.accent_text } else { t.text_dim }))
-                        .child("Follow"),
-                    )
-                    .child(self.tool("grid", "beats", "Beat grid: loops and steps follow the beats", Action::Grid, self.grid, cx))
-                    .child(self.tool("zoom-out", "zoom-out", "Zoom out", Action::Zoom(keys::ZOOM), false, cx))
-                    .child(self.tool("zoom-in", "zoom-in", "Zoom in", Action::Zoom(1.0 / keys::ZOOM), false, cx)),
+                    .child(self.tool("zoom-out", "zoom-out", "Zoom out", Action::Zoom(keys::ZOOM), false, cx).w(px(36.)).h(px(34.)))
+                    .child(self.choice("zoom-fit", "Fit", "", t.text, cx, |odeion| odeion.perform(Action::ZoomFit)).h(px(34.))
+                        .slow_tooltip(self.tip("Fit the loop or the entire song", &[Action::ZoomFit])))
+                    .child(self.tool("zoom-in", "zoom-in", "Zoom in", Action::Zoom(1.0 / keys::ZOOM), false, cx).w(px(36.)).h(px(34.))),
             )
             .into_any_element()
     }
 
-    /// Under the waveform: the practice transport in large named buttons (sections,
-    /// play, the loop, replay), then the finer loop tools as icons (its edges, widening
-    /// and narrowing, sliding, the marker), and where the loop is.
-    fn loop_bar(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
+    /// The A/B readouts also place each edge at the playhead.
+    fn loop_bar(&self, width: f32, cx: &mut Context<Self>) -> gpui::AnyElement {
         let t = t();
         let looping = self.audio.looping;
-        let playing = self.audio.playing();
-        // Named for where `o` goes (`audio::replay_from`).
-        let replay = match (self.marker(), looping.start) {
-            (Some(_), _) => "From marker",
-            (None, Some(_)) => "From loop",
-            (None, None) => "From the top",
-        };
-        let label = match (looping.start, looping.end) {
-            (_, Some(end)) => {
-                let start = looping.start.unwrap_or_default();
-                let beats = self
-                    .beats_now()
-                    .map(|b| b.times.iter().filter(|&&x| x >= start && x < end).count())
-                    .filter(|&n| n > 0)
-                    .map_or(String::new(), |n| format!(", {n} beats"));
-                let off = if looping.off { ", off" } else { "" };
-                format!("{} to {}{beats}{off}", ui::clock(start), ui::clock(end))
-            }
-            (Some(start), None) => format!("from {}", ui::clock(start)),
-            (None, None) => self.no_loop(),
+        let edge = |id: &'static str, label: &'static str, at: Option<Duration>, action: Action, tip: &str, cx: &mut Context<Self>| {
+            div()
+                .id(id)
+                .h(px(40.))
+                .min_w(px(102.))
+                .px_2()
+                .flex_none()
+                .flex()
+                .items_center()
+                .justify_center()
+                .gap_2()
+                .rounded_lg()
+                .bg(rgb(t.raised))
+                .cursor_pointer()
+                .hover(|d| d.bg(rgb(t.hover)))
+                .child(div().font_weight(gpui::FontWeight::MEDIUM).text_color(rgb(t.loop_text)).child(label))
+                .child(div().text_xs().font_family(MONO).text_color(rgb(t.text)).child(at.map(ui::loop_time).unwrap_or_else(|| "–:––.–––".into())))
+                .slow_tooltip(self.tip(tip.to_string(), &[action]))
+                .on_click(cx.listener(move |odeion, _, _, cx| odeion.act(action, cx)))
         };
         let nudge = keys::NUDGE;
         let marker = self.marker().is_some();
@@ -6715,55 +6776,30 @@ impl Odeion {
                     cx.notify();
                 }),
             )
-            .child(self.big("section-prev", "region-prev", "Previous section", "Jump to the previous section", Action::Region(false), false, cx))
-            .child(self.big(
-                "section-start",
-                "rotate-ccw",
-                "Section start",
-                "Play from the start of this section (or the loop)",
-                Action::SectionStart,
-                false,
-                cx,
+            .child(edge("bar-loop-start", "A", looping.start.or(looping.end.map(|_| Duration::ZERO)), Action::LoopStart, "Loop starts here", cx))
+            .child(edge("bar-loop-end", "B", looping.end, Action::LoopEnd, "Loop ends here", cx))
+            .when(width < 800., |d| d.child(
+                self.button("adjust-loop", "chevron-down", "Adjust loop edges", &[], false, cx, |odeion, e, _| {
+                    odeion.menu = Some((Menu::adjust_loop(), e.position()));
+                }).h(px(38.)).when(width >= 690., |d| d.w_auto().px_2().text_sm().child("Adjust"))
             ))
-            .child(
-                self.big("transport", if playing { "pause" } else { "play" }, if playing { "Pause" } else { "Play" }, "Play or pause", Action::Toggle, playing, cx)
-                    .min_w(px(112.)),
-            )
-            .child(self.big("section-next", "region-next", "Next section", "Jump to the next section", Action::Region(true), false, cx))
-            .child(self.big("bar-loop", "repeat", "Loop", "Loop on or off, keeping its edges", Action::LoopSwitch, looping.looping(), cx))
-            .child(self.big("loop-play", "loop-play", replay, "Play from the marker, or the loop start", Action::FromLoopStart, false, cx))
-            .child(
-                pill()
-                    .child(self.tool("bar-loop-start", "loop-start", "Loop starts here", Action::LoopStart, false, cx))
-                    .child(self.tool("bar-loop-end", "loop-end", "Loop ends here", Action::LoopEnd, false, cx)),
-            )
-            .child(
+            .when(width >= 800., |d| d.child(
                 pill()
                     .child(self.tool("widen-start", "widen-start", "Widen at the start", Action::NudgeStart(-nudge), false, cx))
                     .child(self.tool("narrow-start", "narrow-start", "Narrow at the start", Action::NudgeStart(nudge), false, cx))
                     .child(self.tool("narrow-end", "narrow-end", "Narrow at the end", Action::NudgeEnd(-nudge), false, cx))
                     .child(self.tool("widen-end", "widen-end", "Widen at the end", Action::NudgeEnd(nudge), false, cx)),
-            )
+            ))
             .child(
                 pill()
                     .child(self.tool("slide-back", "slide-back", "Slide back by its length", Action::Slide(false), false, cx))
                     .child(self.tool("slide-on", "slide-on", "Slide on by its length", Action::Slide(true), false, cx)),
             )
-            .child(
-                pill()
-                    .child(self.tool("marker", "flag", "Marker here, again to clear it", Action::Marker, self.marker().is_some(), cx))
-                    .child(self.tool("loop-clear", "loop-clear", "Clear the loop", Action::LoopClear, false, cx)),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .min_w(px(120.))
-                    .text_right()
-                    .font_family(MONO)
-                    .text_xs()
-                    .text_color(rgb(if looping.looping() { t.loop_text } else { t.text_dim }))
-                    .child(label),
-            )
+            .child(self.tool("marker", "flag", "Marker here, again to clear it", Action::Marker, marker, cx)
+                .size(px(38.)).when(width >= 660., |d| d.w_auto().px_2().gap_2().text_sm().child("Marker")))
+            .child(self.tool("loop-clear", "loop-clear", "Clear the loop", Action::LoopClear, false, cx).size(px(36.)))
+            .child(div().flex_1())
+            .child(self.pitch_control(cx))
             .into_any_element()
     }
 
@@ -6832,7 +6868,8 @@ impl Odeion {
     fn now_subtitle(&self, fallback: String, cx: &mut Context<Self>) -> gpui::AnyElement {
         let t = t();
         let Some(now) = self.now.clone() else {
-            return div().truncate().text_sm().text_color(rgb(t.text_dim)).child(fallback).into_any_element();
+            return div().id("first-steps").truncate().text_sm().text_color(rgb(t.text_dim))
+                .slow_tooltip(self.tip(fallback.clone(), &[])).child(fallback).into_any_element();
         };
         let link = |id: &'static str, text: String, what: &str, action: Action, artist: bool| {
             let track = now.clone();
@@ -7639,7 +7676,7 @@ impl Odeion {
     /// The open playlist's column headers, over its songs and lined up with their
     /// columns: a click sorts by one, again reverses, a third time back to the playlist's
     /// own order.
-    fn render_columns(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_columns(&self, compact: bool, cx: &mut Context<Self>) -> impl IntoElement {
         use library::Column;
         let t = t();
         let header = |column: Column, label: &'static str| {
@@ -7676,12 +7713,12 @@ impl Odeion {
             .flex()
             .items_center()
             .gap_3()
-            .child(div().w(px(30.)).flex_none())
-            .child(div().flex_1().min_w_0().flex().child(header(Column::Title, "Title")))
-            .child(div().w(relative(0.24)).flex_none().min_w_0().flex().child(header(Column::Artist, "Artist")))
-            .child(div().w(relative(0.24)).flex_none().min_w_0().flex().child(header(Column::Album, "Album")))
+            .child(div().w(px(40.)).flex_none())
+            .child(div().flex_1().min_w_0().flex().gap_2().child(header(Column::Title, "Title")).child(header(Column::Artist, "Artist")))
+            .child(div().flex_1().min_w_0().flex().child(header(Column::Album, "Album")))
+            .child(div().w(px(36.)).flex_none())
             .child(div().w(px(52.)).flex_none().flex().justify_end().child(header(Column::Time, "Time")))
-            .child(div().w(px(188.)).flex_none())
+            .child(div().w(px(if compact { 176. } else { 212. })).flex_none())
     }
 
     fn toggle_eq_sheet(&mut self) {
@@ -8345,7 +8382,7 @@ impl Odeion {
                      cx: &mut Context<Self>| {
             div()
                 .id(id)
-                .h(px(30.))
+                .h(px(38.))
                 .px_2()
                 .flex()
                 .items_center()
@@ -8358,7 +8395,7 @@ impl Odeion {
                 .text_color(rgb(if lit { t.accent_text } else { t.text }))
                 .map(|d| lit_cues(d, lit))
                 .hover(|d| d.bg(rgb(t.hover)))
-                .child(ui::icon(icon, 14., if lit { t.accent } else { t.text_dim }))
+                .child(ui::icon(icon, 16., if lit { t.accent } else { t.text_dim }))
                 .when(open, |d| d.child(div().truncate().child(label)))
                 .slow_tooltip(self.tip(
                     match to {
@@ -8397,7 +8434,7 @@ impl Odeion {
             // The queue's icon opens the sidebar, with its count beside it.
             let queue = div()
                 .id("open-queue")
-                .h(px(30.))
+                .h(px(38.))
                 .flex()
                 .flex_col()
                 .items_center()
@@ -8430,21 +8467,21 @@ impl Odeion {
                     place("go-favourites", "star", "Favourites", false, Place::Favourites, &[], cx)
                         .on_mouse_down(MouseButton::Right, opens_menu(Menu::favourites, cx)),
                     place("go-backing", "audio-lines", BACKING, backing, Place::Backing, &[], cx),
-                    place("go-playing", "audio-waveform", "Playing", false, Place::Playing, &[Action::ToPlaying], cx),
+                    place("go-playing", "audio-waveform", "Now playing", false, Place::Playing, &[Action::ToPlaying], cx),
                 ]))
                 .child(div().w_full().h(px(1.)).bg(rgb(t.border)))
                 .child(
                     div()
                         .id("open-playlists")
                         .w_full()
-                        .h(px(30.))
+                        .h(px(38.))
                         .flex()
                         .items_center()
                         .justify_center()
                         .rounded_md()
                         .cursor_pointer()
                         .hover(|d| d.bg(rgb(t.hover)))
-                        .child(ui::icon("list-music", 14., if self.playlist_view.is_some() { t.accent } else { t.text_dim }))
+                        .child(ui::icon("list-music", 16., if self.playlist_view.is_some() { t.accent } else { t.text_dim }))
                         .slow_tooltip(self.tip("Playlists", &[]))
                         .on_click(cx.listener(|odeion, _, _, cx| {
                             odeion.sidebar = true;
@@ -8465,7 +8502,8 @@ impl Odeion {
                 let count = p.songs.iter().filter(|s| self.by_path.contains_key(*s)).count();
                 div()
                     .id(("playlist", i))
-                    .h(px(30.))
+                    .h(px(38.))
+                    .flex_none()
                     .px_2()
                     .flex()
                     .items_center()
@@ -8477,7 +8515,7 @@ impl Odeion {
                     .text_color(rgb(if on { t.accent_text } else { t.text }))
                     .map(|d| lit_cues(d, on))
                     .hover(|d| d.bg(rgb(t.hover)))
-                    .child(ui::icon("list-music", 14., if on { t.accent } else { t.text_dim }))
+                    .child(ui::icon("list-music", 16., if on { t.accent } else { t.text_dim }))
                     .child(div().flex_1().min_w_0().truncate().child(p.name.clone()))
                     .child(div().font_family(MONO).text_xs().text_color(rgb(t.text_dim)).child(count.to_string()))
                     .slow_tooltip(self.tip("Open it, or drop songs on it to add them; right-click to play, rename or delete it", &[]))
@@ -8604,7 +8642,7 @@ impl Odeion {
                     .flex()
                     .flex_col()
                     .gap_0p5()
-                    .child(div().flex().child(toggle))
+                    .child(div().flex().items_center().justify_between().px_1().text_sm().text_color(rgb(t.text_dim)).child("Collection").child(toggle))
                     .child(place("go-library", "music", "Library", full, Place::Library, &[Action::Clear], cx))
                     .children(self.album.as_ref().filter(|_| !self.practice).map(|a| {
                         let name = if a.album.is_empty() { "Unknown album".into() } else { a.album.clone() };
@@ -8622,7 +8660,7 @@ impl Odeion {
                     )
                     .child(place("go-backing", "audio-lines", BACKING, backing, Place::Backing, &[], cx))
                     .when(self.now.is_some(), |d| {
-                        d.child(place("go-playing", "audio-waveform", "Playing", false, Place::Playing, &[Action::ToPlaying], cx))
+                        d.child(place("go-playing", "audio-waveform", "Now playing", false, Place::Playing, &[Action::ToPlaying], cx))
                     }),
             )
             .child(
@@ -8636,8 +8674,8 @@ impl Odeion {
                             .px_1()
                             .flex()
                             .items_center()
-                            .font_family(MONO)
-                            .text_xs()
+                            .font_weight(gpui::FontWeight::MEDIUM)
+                            .text_sm()
                             .text_color(rgb(t.text_dim))
                             .child("Playlists"),
                     )
@@ -8647,6 +8685,9 @@ impl Odeion {
                             keys::keys_for(Action::AddToPlaylist, keys::Mode::Library, keyboard).join(" ")
                         )))
                     })
+                    .id("sidebar-playlists")
+                    .max_h(relative(0.32))
+                    .overflow_y_scroll()
                     .children(lists),
             )
             .child(
@@ -8663,8 +8704,8 @@ impl Odeion {
                             .flex()
                             .items_center()
                             .gap_2()
-                            .font_family(MONO)
-                            .text_xs()
+                            .font_weight(gpui::FontWeight::MEDIUM)
+                            .text_sm()
                             .text_color(rgb(if self.queue_at.is_some() { t.accent_text } else { t.text_dim }))
                             .child(div().flex_1().child(match self.queue.len() {
                                 0 => "Queue".to_string(),
@@ -9611,21 +9652,57 @@ fn edge_grips(
     marker: Option<Duration>,
     from: Duration,
     to: Duration,
+    detail: bool,
 ) -> impl Iterator<Item = Div> {
     let span = (to.saturating_sub(from)).as_secs_f64();
-    [looping.start, looping.end, marker]
+    [(looping.start, "A"), (looping.end, "B"), (marker, "")]
         .into_iter()
-        .flatten()
-        .filter(move |&e| span > 0. && e >= from && e <= to)
-        .map(move |e| {
-            div()
-                .absolute()
-                .top_0()
-                .bottom_0()
-                .left(relative(((e - from).as_secs_f64() / span) as f32))
-                .ml(px(-GRAB))
-                .w(px(2. * GRAB))
-                .cursor(gpui::CursorStyle::ResizeLeftRight)
+        .filter_map(move |(at, label)| {
+            let at = at.filter(|&e| span > 0. && e >= from && e <= to)?;
+            let x = ((at - from).as_secs_f64() / span) as f32;
+            Some(
+                div()
+                    .absolute()
+                    .top_0()
+                    .bottom_0()
+                    .left(relative(x))
+                    .ml(px(-GRAB))
+                    .w(px(2. * GRAB))
+                    .cursor(gpui::CursorStyle::ResizeLeftRight)
+                    .when(detail && !label.is_empty(), |d| {
+                        // Offset B vertically so even a short loop keeps two legible grips.
+                        // Near a boundary only half of the 24 px grab area may be visible.
+                        // Keep the entire label inside that same hit area.
+                        let (left, width) = if x < 0.04 {
+                            (GRAB, GRAB)
+                        } else if x > 0.96 {
+                            (0., GRAB)
+                        } else {
+                            (GRAB - 10., 20.)
+                        };
+                        d.child(
+                            div()
+                                .absolute()
+                                .when(label == "A", |d| d.top_0())
+                                .when(label == "B", |d| d.bottom_0())
+                                .left(px(left))
+                                .w(px(width))
+                                .h(px(20.))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .rounded_md()
+                                .text_xs()
+                                .font_weight(gpui::FontWeight::MEDIUM)
+                                .bg(rgb(t().surface))
+                                .border_1()
+                                .border_color(rgb(t().loops))
+                                .text_color(rgb(t().loop_text))
+                                .opacity(if looping.off { 0.65 } else { 1. })
+                                .child(label),
+                        )
+                    }),
+            )
         })
 }
 
@@ -10241,7 +10318,9 @@ impl Render for Odeion {
         }
         // The room the scales reference has: the window, less the sidebar and padding.
         let sidebar = if self.sidebar { 260. } else { 44. };
-        let scales_width = f32::from(window.viewport_size().width) - sidebar - 76.;
+        let width = f32::from(window.viewport_size().width);
+        let content_width = width - sidebar - 76.;
+        let compact_rows = content_width < 620. || (self.playlist_view.is_some() && content_width < 720.);
         // Any scroll shows the scrollbar for a moment.
         if let Some((_, _, offset)) = self.list_extent()
             && offset != self.seen_offset
@@ -10398,7 +10477,7 @@ impl Render for Odeion {
                     .min_h_0()
                     .flex()
                     .gap_3()
-                    .child(self.render_sidebar(cx))
+                    .when(!self.practice || self.scales_open, |d| d.child(self.render_sidebar(cx)))
                     .child(
                         div()
                             .flex_1()
@@ -10406,9 +10485,9 @@ impl Render for Odeion {
                             .flex()
                             .flex_col()
                             .gap_3()
-                            .child(self.render_search(cx))
-                            .when(self.scales_open, |d| d.child(self.render_scales(scales_width, cx)))
-                            .when(self.practice && !self.scales_open, |d| d.child(self.render_practice(at, cx)))
+                            .when(!self.practice || self.scales_open, |d| d.child(self.render_search(cx)))
+                            .when(self.scales_open, |d| d.child(self.render_scales(content_width, cx)))
+                            .when(self.practice && !self.scales_open, |d| d.child(self.render_practice(at, width, window.viewport_size().height.into(), cx)))
                             .when(!self.practice && !self.scales_open, |d| {
                                 d.children(self.album.as_ref().map(|of| self.render_album(of, cx).into_any_element()))
                                     .children(
@@ -10426,7 +10505,7 @@ impl Render for Odeion {
                                             && self.album.is_none()
                                             && self.artist.is_none()
                                             && self.rows.iter().any(|r| matches!(r, Row::Track(_))),
-                                        |d| d.child(self.render_columns(cx)),
+                                        |d| d.child(self.render_columns(compact_rows, cx)),
                                     )
                                     .children(self.artist.as_ref().map(|of| self.render_artist(of, cx)))
                                     .child(
@@ -10447,8 +10526,8 @@ impl Render for Odeion {
                                                         uniform_list(
                                                             "library",
                                                             self.rows.len(),
-                                                            cx.processor(|odeion, range: std::ops::Range<usize>, _window, cx| {
-                                                                range.map(|ix| odeion.render_row(ix, cx)).collect::<Vec<_>>()
+                                                            cx.processor(move |odeion, range: std::ops::Range<usize>, _window, cx| {
+                                                                range.map(|ix| odeion.render_row(ix, compact_rows, cx)).collect::<Vec<_>>()
                                                             }),
                                                         )
                                                         .track_scroll(&self.scroll)
@@ -10483,7 +10562,7 @@ impl Render for Odeion {
                             })
                     ),
             ))
-            .child(self.render_now(cx))
+            .child(self.render_now(width, cx))
             .when(self.help, |d| d.child(self.render_help(cx)))
             .children(self.naming.clone().map(|name| self.render_naming(name, cx)))
             .children(self.trainer_sheet.map(|at| self.render_trainer_sheet(at, cx)))

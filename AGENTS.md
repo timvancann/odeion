@@ -251,7 +251,8 @@ correct tags and covers.
 
 ## Keyboard
 
-Keyboard first, every control also clickable. The keymap is Tim's, settled by trying it
+Keyboard and mouse first, including one-handed practice (plan 08). Keep Play
+centred across views and recordings. Every control stays clickable. The keymap is Tim's, settled by trying it
 (plan 01 has the reasoning). `keys.rs` holds it: a key becomes an `Action` through the
 current mode's map, `view.rs` performs it, and `SHEET` beside the map is the ⌘? sheet,
 each group listing the modes it shows in. Tests check, for each keyboard, that every
@@ -283,7 +284,7 @@ add a key to both or they fail.
   (`keys::found`). The ⌘? sheet and every tooltip show the
   current mode's keys. There is no hint bar at the bottom (removed 2026-10-08, the
   buttons' tooltips say the keys); messages ("queued, 3rd") show for a few seconds on
-  the now-playing card in the loop's place, errors for ten (a song that won't open:
+  the now-playing card alongside the loop, errors for ten (a song that won't open:
   "couldn't play <title>: <why>"). Every primary key sits on the base layer of Tim's Glove80 (shift
   counts); brackets, braces and parentheses take two hands there, so they're off the
   sheet. A test checks Vim's practice sheet.
@@ -321,8 +322,8 @@ add a key to both or they fail.
   too), `\` or ⌥⌘L (Mac keys: `l` too) switches looping off and on keeping the edges (the loop button too, once
   both are set; placing an edge switches it back on; with no loop either says how to
   make one instead), `|` or ⌫ clears. Widening or narrowing
-  by 50 ms and sliding the loop by its own length (phrase by phrase) are buttons on
-  the loop bar only, by Tim's choice: `← →` (Vim `h l`) move the playhead and `a` or `b` again puts
+  by 50 ms and sliding the loop by its own length (phrase by phrase) are controls on
+  the loop bar (Adjust holds the four edge buttons in narrow windows), by Tim's choice: `← →` (Vim `h l`) move the playhead and `a` or `b` again puts
   the edge there. Halving and doubling were tried and removed: Tim never used them.
   No change moves the playhead (Tim, 2026-10-07: jumping to the edge was jarring); it
   carries on, wrapping at the loop's end as usual, until `o` plays from the loop's
@@ -372,13 +373,12 @@ add a key to both or they fail.
   its box seeks. The drawn playhead is wrapped into the loop only a moment past its end
   while playing (`Loop::drawn`); wrapping it whenever it was past the end moved a
   paused playhead by the loop's length.
-  Under the waveform, the controls Tim reaches for with a guitar on his lap are large
-  buttons with names (`Odeion::big`, 44 px): previous section, section start (the
-  section in play's start, else the loop's, never the marker: `Regions::restart`),
-  play/pause, next section, loop, and replay (named for where `o` goes); the finer loop
-  tools stay icons beside them. Section start has no key yet; Follow is ⌘L. Over the
+  The shared player centres Play between Restart (the destination of `o`) and Loop.
+  The left sidebar includes Section start (the section in play's start, else
+  the loop's, never the marker: `Regions::restart`), and previous and next section.
+  Millisecond A/B readouts and pitch sit under the waveform. Section start has no key yet. Follow is ⌘L. Over the
   detail waveform the cursor is an I-beam, for drawing a loop. Over a loop edge it becomes a resize arrow
-  (`edge_grips`, which only set the cursor; the strip under them takes the press), 24 px
+  (`edge_grips`, which show A/B on the detail and set the cursor; the strip under them takes the press), 24 px
   across (`GRAB`), as is every press area (`HIT`), though what's drawn may be thinner. It is redrawn every
   frame while playing, the playhead smoothed between the player's position updates. Both take clicks like the
   progress bar; a drag on the contour's box moves the view, one on the detail draws a loop. The waveform is read for every song that starts, shown or not, and kept
@@ -392,14 +392,13 @@ add a key to both or they fail.
 - **Songs resume where they were left**: recording, slow-down and loops always; the
   playhead only when Odeion reopens on the song, and not when it was left within 5 s of
   the end. Played any other way (Enter, a double-click, the queue, following on in a
-  list) a song starts at the top (Tim, 2026-11-16). In the list a click only highlights
+  list) a song starts at the top (Tim, 2026-11-16). In the list the cover plays or toggles and Practice opens the song directly. Elsewhere a row click highlights
   a song; a double-click plays it, as Enter does. Slow-down is per song.
   Kept on leaving a song, switching recording or speed, every 5 s of playing, ⌘Q and
   closing the window.
 - **Speed**, per song, in whole percent from 25 to 110: `,` `.` in practice step 5%
   (onto the 5% grid), `s` goes to full speed and again back to the kept speed. The
-  now-playing card has a gauge, − value + (a click on the gauge or the value is `s`; the
-  gauge is lit while slowed or sped up), the practice toolbar a
+  shared player has − value + (a click on the value is `s`), the practice toolbar a
   slider for any percent (the only way to 1% steps, by Tim's choice), and a right-click
   on either, or the card's chevron, gives presets 50 to 110% and the trainer's settings. Pitch is kept: Signalsmith
   Stretch at its full preset (Tim compared it with SoundTouch, "night and day"; the
@@ -414,12 +413,12 @@ add a key to both or they fail.
   ⇧↑ ⇧↓ (Vim `K J`), up to an
   octave either way, through the same stretcher (`set_transpose_factor_semitones`). The
   practice toolbar has − value + by semitones; the wheel over it moves 5 cents and a
-  right-click gives cents and "as recorded". `s` and the gauge switch only the speed
+  right-click gives cents and "as recorded". `s` and the percentage switch only the speed
   and leave the pitch alone (Tim, 2026-11-10; they used to put both back); the pitch
   goes back by hand. A pitch change doesn't stop the trainer. It reports what it holds back (~0.1 s) so the playhead
   shows what's heard, and a soft limiter keeps its rare peaks (up to 1.8) under full
   scale.
-- **The speed trainer** (`t` or the toolbar button; `T` or the speed menu for its
+- **The speed trainer** (`t` or the player button; `T` or the speed menu for its
   settings sheet): with a loop on, it starts at "from" and adds "step" percent every
   N repeats up to "to", then stays. `Looped` counts its jumps back in `Shared::wraps`;
   `poll` asks `Trainer::percent` for the speed. Any hand on the speed stops it.
@@ -445,8 +444,8 @@ add a key to both or they fail.
   (with save and delete; nothing drags there, small ones were too narrow to grab), a
   lane flush over the detail at its scale with faint lines at each edge through the
   waveform, where edges drag (snapping on the grid, ⌥ freely) by 24 px grips inside
-  each section (a press that doesn't move is a click), and a jump list beside the practice
-  view (name and start, nothing lit: Tim, 2026-11-11), which folds away to a button,
+  each section (a press that doesn't move is a click), and a jump list in the left sidebar
+  (name and start, current section highlighted), which folds away,
   kept in the session. `r` saves the loop as a section in a
   dialog (Enter saves, an empty name saves one saying where it is, Esc cancels; when
   the loop is exactly a section it renames that one). Vim's `dd` deletes the section in play:
@@ -461,16 +460,15 @@ add a key to both or they fail.
   library (the Mac library types them).
 - **Variations**: drop files or a folder on a song (or the practice view), or `V` (⌘O
   anywhere) to pick; `v` cycles the song and its variations, keeping the position where they line
-  up, `X` removes the playing one (asking first: a second `X` within 4 s, Tim lost a stem set to one press; from the toolbar's ×, a second click, and the question says so). The files stay on disk. Linked files leave the song list; songs with
+  up, `X` removes the playing one (asking first: a second `X` within 4 s, Tim lost a stem set to one press; from the sidebar's ×, a second click, and the question says so). The files stay on disk. Linked files leave the song list; songs with
   variations show `+N`. Each recording has sections and a marker of its own (keyed by its first
   file) and remembers its own loop: switching puts this one's away and brings the
   next one's back. Tim's choice, over sharing them across aligned recordings.
   Everything plays through one `audio::Mix`, a single file being a mix of one, so a
   stem set's `1`–`9` mute and `⌥1`–`⌥9` solo are instant, each level gliding there over
   10 ms (`audio::GLIDE`; a jump clicked); the practice view adds a
-  lane per stem. A metronome stem starts muted. Each stem has a level: drag across its
-  number and name (filled to the level; the level moves with the drag, so a click
-  alone leaves it) or scroll over them, or its right-click menu
+  lane per stem. A metronome stem starts muted. Each stem has a level: drag or scroll
+  on its slider, or its right-click menu
   (100, 50, 25%, solo, mute). Levels and mutes are kept per stem set with the song's
   resume spot (mutes since Tim, 2026-11-16: practice forgot them); solo isn't kept.
 - **Playlists** (plan 03): `+` or ⌘N adds the highlighted song (the playing one in
@@ -498,7 +496,7 @@ add a key to both or they fail.
   slider per column, the preamp first. Drag, wheel or double-click to 0; ← → or `h l` pick
   a column, ↑ ↓ or `k j` a dB, `0`, `n N`, `e`, ⌘S or `w` (type a name, Enter or ⌘S), `x`. Global, for
   the speakers and headphones; flat or off, samples pass straight through.
-- **Volume**: ⌥↑ ⌥↓ in 5% steps in every mode, and the slider beside the speed buttons
+- **Volume**: ⌥↑ ⌥↓ in 5% steps in every mode, and the slider beside the progress bar
   (drag or scroll), from silent to full, no boost. Kept in settings.
 - **The output follows the system**: every second Odeion asks which device should play
   (the one chosen in settings while it is connected, otherwise the system's) and, when
@@ -607,7 +605,8 @@ add a key to both or they fail.
   ⇧⌥Enter at the top (Vim's `q` `Q` too; also the row's hover buttons, shown on the highlighted row,
   and its right-click menu). Next,
   by any means, plays the queue first; previous from a queued song goes back to the
-  list's song before it. The sidebar (open unless Tim collapsed it; ⌘B, ⌃⌘S or its own
+  list's song before it. Practice shows the queue in place of its sections while the queue has focus.
+  The Library sidebar (open unless Tim collapsed it; ⌘B, ⌃⌘S or its own
   top-left button) lists places, Library (the mouse's way out of an album or artist
   view, which show under it with an ×), Favourites, Backing tracks and Playing, and the queue below
   with covers: click to play now, hover for to-the-top and remove (drawn over the
