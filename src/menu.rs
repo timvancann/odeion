@@ -164,6 +164,7 @@ impl Menu {
                     ("Add to playlist…", Action::AddToPlaylist),
                     ("Add a variation…", Action::AddVariation),
                     ("Edit info…", Action::EditInfo),
+                    ("Find info on MusicBrainz…", Action::FindInfo),
                 ])
                 .collect(),
         )
@@ -208,7 +209,7 @@ impl Menu {
         );
         let edit = ("Edit info of all…", Action::EditAllInfo);
         match of {
-            Shown::Album => menu.then([edit, ("Back from the album", Action::Album)]),
+            Shown::Album => menu.then([edit, ("Find album on MusicBrainz…", Action::FindAlbumInfo), ("Back from the album", Action::Album)]),
             Shown::Artist => menu.then([edit, ("Back from the artist", Action::Artist)]),
             Shown::Playlist => {
                 menu.then(SORT).then([("Rename…", Action::RenamePlaylist), ("Delete…", Action::DeletePlaylist)])
@@ -227,6 +228,7 @@ impl Menu {
                 ("Queue all", Action::QueueAll),
                 ("Add all to playlist…", Action::AddAllToPlaylist),
                 ("Edit info of all…", Action::EditAllInfo),
+                ("Find album on MusicBrainz…", Action::FindAlbumInfo),
             ],
         )
     }
@@ -297,6 +299,7 @@ impl Menu {
             ("Add to playlist…", Action::AddToPlaylist),
             ("Add a variation…", Action::AddVariation),
             ("Edit info…", Action::EditInfo),
+            ("Find info on MusicBrainz…", Action::FindInfo),
         ])
         .then(listed.into_iter().filter(|_| in_playlist))
     }
@@ -312,6 +315,7 @@ impl Menu {
             ("Only this artist", Action::Artist),
             ("Add to playlist…", Action::AddToPlaylist),
             ("Edit info…", Action::EditInfo),
+            ("Find info on MusicBrainz…", Action::FindInfo),
         ])
     }
 
@@ -430,7 +434,7 @@ mod tests {
     #[test]
     fn groups_are_set_apart_and_empty_ones_leave_no_line() {
         // Favourite, album and artist; the queue, playlists and info; the playlist's own.
-        assert_eq!(Menu::song(0, Some(false), false, false, true).breaks, [3, 8]);
+        assert_eq!(Menu::song(0, Some(false), false, false, true).breaks, [3, 9]);
         assert_eq!(Menu::song(0, Some(false), false, false, false).breaks, [3]);
         assert!(Menu::waveform(Duration::ZERO, false).breaks.is_empty());
         let inside = Menu::waveform(Duration::ZERO, true);
@@ -462,7 +466,8 @@ mod tests {
         let bare = Menu::playing(Some(true), false, false, false);
         assert_eq!(bare.target, Target::Playing);
         assert_eq!(bare.entries[0].0, "Not a favourite");
-        assert_eq!(bare.entries.len(), 6);
+        assert_eq!(bare.entries.len(), 7);
+        assert!(labels(&bare).contains(&"Find info on MusicBrainz…"));
         assert!(labels(&bare).contains(&"Edit info…"));
         let marked = labels(&Menu::playing(Some(false), false, false, true));
         assert!(marked.contains(&"Play from the marker") && marked.contains(&"Clear the marker"));

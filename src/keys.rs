@@ -180,6 +180,8 @@ pub enum Action {
     /// Edit a song's info (title, artist, album, numbers, cover), written into its file:
     /// the highlighted one, or the playing one in practice.
     EditInfo,
+    FindInfo,
+    FindAlbumInfo,
     /// Edit the info every song listed shares (an album's or artist's), or those a menu
     /// was opened on. No key.
     EditAllInfo,

@@ -9,6 +9,7 @@ mod export;
 mod keys;
 mod library;
 mod menu;
+mod musicbrainz;
 mod media;
 mod order;
 mod playlist;

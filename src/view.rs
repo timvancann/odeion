@@ -339,11 +339,13 @@ struct AddTo {
 /// Songs whose new info is being written into their files: each arrives read afresh, or
 /// as why it couldn't be saved.
 struct SavingInfo {
+    stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
     rx: Receiver<Result<Track, String>>,
     /// How many songs are being saved, so a thread that stops early isn't taken for done.
     songs: usize,
     saved: usize,
     failed: usize,
+    errors: Vec<String>,
 }
 
 /// Where a sidebar entry takes the list.
@@ -551,6 +553,7 @@ pub struct Odeion {
     add_to: Option<AddTo>,
     /// The Edit info sheet, while it's open.
     info: Option<tags::Sheet>,
+    lookup: Option<crate::musicbrainz::Lookup>,
     saving_info: Option<SavingInfo>,
     /// The library's sort order, read from `settings.sort` (while it's typed in settings,
     /// the last version that read).
@@ -781,6 +784,7 @@ impl Odeion {
             playlist_sort: None,
             add_to: None,
             info: None,
+            lookup: None,
             saving_info: None,
             order,
             renaming_playlist: None,
@@ -1625,6 +1629,7 @@ impl Odeion {
             changed = true;
         }
         changed |= self.saved_info();
+        changed |= self.lookup.as_mut().is_some_and(|l| l.poll());
         if let Some(rx) = &self.tagging {
             let mut done = false;
             let mut tagged = Vec::new();
@@ -3149,6 +3154,15 @@ impl Odeion {
             cx.notify();
             return;
         }
+        if let Some(lookup) = &mut self.lookup {
+            if press.cmd && matches!(press.key, "s" | "enter") && lookup.final_page() {
+                self.save_lookup();
+            } else {
+                lookup.key(press.key, typed);
+                if lookup.close { self.lookup = None; }
+            }
+            return cx.notify();
+        }
         if self.info.is_some() {
             self.info_key(k, press, typed, cx);
             return cx.notify();
@@ -3309,12 +3323,13 @@ impl Odeion {
                     self.add_to = Some(AddTo { songs: vec![song], at: 0, naming: None });
                 }
             }
-            Action::EditInfo => {
+            Action::EditInfo | Action::FindInfo => {
                 let song = match self.practice || self.scales_open {
                     true => self.now.as_ref().map(|n| n.path.clone()),
                     false => self.selected_path(),
                 };
                 self.open_info(song.into_iter().collect());
+                if action == Action::FindInfo { self.find_info(); }
             }
             Action::PlaylistRemove => {
                 let (Some(i), Some(song)) = (self.playlist_view, self.selected_path()) else { return };
@@ -3339,7 +3354,7 @@ impl Odeion {
                 }
             }
             // The songs listed: the open album, artist or playlist's, from its header.
-            Action::PlayAll | Action::ShuffleAll | Action::QueueAll | Action::AddAllToPlaylist | Action::EditAllInfo => {
+            Action::PlayAll | Action::ShuffleAll | Action::QueueAll | Action::AddAllToPlaylist | Action::EditAllInfo | Action::FindAlbumInfo => {
                 let songs = self.songs_for(Target::Shown);
                 self.songs_action(songs, action);
             }
@@ -3863,7 +3878,7 @@ impl Odeion {
                 | Action::AddToPlaylist
                 | Action::Favorite
                 | Action::AddVariation
-                | Action::EditInfo,
+                | Action::EditInfo | Action::FindInfo,
             ) => {
                 let song = match menu.target {
                     Target::Queued(i) => self.queue.songs().get(i).cloned(),
@@ -3890,7 +3905,7 @@ impl Odeion {
                 | Target::Artist(_)
                 | Target::AlbumRow(_)
                 | Target::Group(_)),
-                Action::PlayAll | Action::ShuffleAll | Action::QueueAll | Action::AddAllToPlaylist | Action::EditAllInfo,
+                Action::PlayAll | Action::ShuffleAll | Action::QueueAll | Action::AddAllToPlaylist | Action::EditAllInfo | Action::FindAlbumInfo,
             ) => {
                 let songs = self.songs_for(target);
                 self.songs_action(songs, action);
@@ -3929,6 +3944,7 @@ impl Odeion {
             }
             Action::AddToPlaylist => self.add_to = Some(AddTo { songs: vec![song], at: 0, naming: None }),
             Action::EditInfo => self.open_info(vec![song]),
+            Action::FindInfo => { self.open_info(vec![song]); self.find_info(); }
             Action::Favorite if !self.can_favorite(&song) => self.message = Some((NO_BACKING_FAVOURITES.into(), false)),
             Action::Favorite => {
                 self.favorites.toggle(&song);
@@ -3956,6 +3972,7 @@ impl Odeion {
             }
             Action::AddAllToPlaylist if !songs.is_empty() => self.add_to = Some(AddTo { songs, at: 0, naming: None }),
             Action::EditAllInfo => self.open_info(songs),
+            Action::FindAlbumInfo => { self.open_info(songs); self.find_info(); }
             _ => {}
         }
     }
@@ -3969,7 +3986,7 @@ impl Odeion {
     }
 
     /// A key on the Edit info sheet: typing goes into the highlighted field, Tab ↑ ↓ move,
-    /// Enter or ⌘S saves (on the cover row Enter picks an image), Esc cancels.
+    /// Enter edits, ⌘S saves, ⌘F opens MusicBrainz, Esc cancels.
     fn info_key(&mut self, k: &gpui::Keystroke, press: keys::Press, typed: Option<String>, cx: &mut Context<Self>) {
         let Some(sheet) = &mut self.info else { return };
         match k.key.as_str() {
@@ -3980,6 +3997,7 @@ impl Odeion {
                 }
             }
             "s" | "enter" if press.cmd => self.save_info(),
+            "f" if press.cmd => self.find_info(),
             "enter" if sheet.on_cover() => self.pick_cover(cx),
             // Enter edits the field, as in a spreadsheet; again, it's done.
             "enter" => {
@@ -4032,41 +4050,86 @@ impl Odeion {
             self.info = Some(sheet);
             return;
         }
+        let count = sheet.songs.len();
+        self.write_info(count, move || {
+            let cover = sheet.cover.as_deref().map(tags::cover).transpose()?.map(std::sync::Arc::new);
+            let edit = sheet.edit(None);
+            sheet.songs.into_iter().map(|path| {
+                let stamp = tags::stamp(&path).map_err(|e| format!("{} · {e}", path.display()))?;
+                Ok(crate::musicbrainz::Change { path, stamp, edit: edit.clone(), cover: cover.clone() })
+            }).collect()
+        });
+    }
+
+    fn find_info(&mut self) {
+        let Some(sheet) = &self.info else { return };
+        let Some(first) = sheet.songs.first().and_then(|p| self.track_at(p)) else { return };
+        if sheet.songs.len() > 1 && sheet.songs.iter().any(|p| {
+            self.is_backing(p) || self.variations.is_variation(p) || p.parent() != first.path.parent()
+                || self.track_at(p).is_none_or(|t| library::fold(&t.album) != library::fold(&first.album))
+        }) {
+            self.message = Some(("Choose one album in one folder for MusicBrainz".into(), true));
+            return;
+        }
+        let mut lookup = crate::musicbrainz::Lookup::new(sheet, self.settings.roots());
+        if !first.album.is_empty() && !self.is_backing(&first.path) {
+            let album = library::fold(&first.album);
+            lookup.offer_discs(&first, self.tracks.iter()
+                .filter(|t| library::fold(&t.album) == album && !self.is_backing(&t.path) && !self.variations.is_variation(&t.path))
+                .map(|t| t.path.clone()));
+        }
+        self.lookup = Some(lookup);
+    }
+
+    fn save_lookup(&mut self) {
+        let Some(lookup) = &mut self.lookup else { return };
+        if !lookup.final_page() { return; }
+        if self.saving_info.is_some() {
+            lookup.message = "Still saving the previous changes".into();
+            return;
+        }
+        match lookup.changes() {
+            Err(e) => lookup.message = e,
+            Ok(changes) => {
+                self.lookup = None;
+                self.info = None;
+                self.write_info(changes.len(), move || Ok(changes));
+            }
+        }
+    }
+
+    fn write_info(&mut self, songs: usize, prepare: impl FnOnce() -> Result<Vec<crate::musicbrainz::Change>, String> + Send + 'static) {
         let (roots, covers) = (self.settings.roots(), state::data_dir().join("covers"));
-        let image = sheet.cover.clone();
-        let songs = sheet.songs.clone();
-        let sheet_songs = songs.len();
-        self.message = Some((
-            match songs.len() {
-                1 => "saving…".to_string(),
-                n => format!("saving {n} songs…"),
-            },
-            false,
-        ));
+        self.message = Some((format!("saving {songs}…"), false));
         let (tx, rx) = std::sync::mpsc::channel();
+        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        self.saving_info = Some(SavingInfo { stop: stop.clone(), rx, songs, saved: 0, failed: 0, errors: vec![] });
         std::thread::spawn(move || {
-            // A large image takes a moment to scale: here, not in the window.
-            let edit = match image.as_deref().map(tags::cover).transpose() {
-                Ok(cover) => sheet.edit(cover),
-                Err(e) => {
-                    let _ = tx.send(Err(format!("couldn't use that image: {e}")));
+            let changes = match prepare() {
+                Ok(changes) => changes,
+                Err(e) => { let _ = tx.send(Err(e)); return; }
+            };
+            let mut seen = std::collections::HashSet::new();
+            for c in &changes {
+                if !seen.insert(&c.path) || tags::stamp(&c.path).as_ref().ok() != Some(&c.stamp) {
+                    let _ = tx.send(Err(format!("{} changed, review again. Nothing saved.", c.path.display())));
                     return;
                 }
-            };
-            for song in songs {
-                let name = song.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                // A panic becomes a song that wasn't saved, not one reported as saved.
-                let written = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| tags::write(&song, &edit)))
-                    .unwrap_or_else(|_| Err("writing crashed".into()));
-                let result = written
-                    .map(|()| scan::reread(&roots, &song, &covers))
-                    .map_err(|e| format!("couldn't save {name}: {e}"));
-                if tx.send(result).is_err() {
-                    break;
-                }
+            }
+            for mut c in changes {
+                if stop.load(std::sync::atomic::Ordering::Relaxed) { break; }
+                let song = &c.path;
+                let name = song.file_name().unwrap_or_default().to_string_lossy();
+                c.edit.cover = c.cover.as_deref().cloned();
+                let result = std::panic::catch_unwind(|| tags::write_checked(song, &c.stamp, &c.edit))
+                    .unwrap_or_else(|_| Err("writing crashed".into()))
+                    .map_err(|e| format!("couldn't save {name}: {e}"))
+                    .and_then(|()| std::panic::catch_unwind(|| scan::reread(&roots, song, &covers))
+                        .unwrap_or_else(|_| Err("reading crashed".into()))
+                        .map_err(|e| format!("saved {name}, couldn't refresh: {e}")));
+                if tx.send(result).is_err() { break; }
             }
         });
-        self.saving_info = Some(SavingInfo { rx, songs: sheet_songs, saved: 0, failed: 0 });
     }
 
     /// Songs written by `save_info` take their place in the library as they arrive.
@@ -4079,6 +4142,7 @@ impl Odeion {
                 Ok(Ok(track)) => saved.push(track),
                 Ok(Err(e)) => {
                     saving.failed += 1;
+                    saving.errors.push(e.clone());
                     self.message = Some((e, true));
                 }
                 Err(std::sync::mpsc::TryRecvError::Empty) => break,
@@ -4116,9 +4180,9 @@ impl Odeion {
                 (n, _) => format!("saved {n} songs"),
             };
             self.message = Some((said, false));
-        } else if saving.saved > 0 {
-            let why = self.message.take().map(|(e, _)| e).unwrap_or_default();
-            self.message = Some((format!("saved {}, but {why}", saving.saved), true));
+        } else {
+            let why = saving.errors.join(" · ");
+            self.message = Some((format!("saved {} of {} · {why}", saving.saved, saving.songs), true));
         }
         changed
     }
@@ -7029,6 +7093,48 @@ impl Odeion {
 
     /// The Edit info sheet: a row per field, typed into in place, then the cover (an
     /// image picked or dropped on the sheet), and Save and Cancel.
+    fn render_lookup(&self, lookup: &crate::musicbrainz::Lookup, cx: &mut Context<Self>) -> impl IntoElement {
+        let t = t();
+        let rows = lookup.rows();
+        let count = rows.len();
+        let start = lookup.at / 8 * 8;
+        let entries = rows.into_iter().enumerate().skip(start).take(8).map(|(i, label)| {
+            div().id(("mb-row", i)).px_3().py_2().rounded_md().cursor_pointer()
+                .when(i == lookup.at, |d| d.bg(rgb(t.selection)))
+                .when(i != lookup.at, |d| d.hover(|d| d.bg(rgb(t.hover))))
+                .child(label)
+                .on_click(cx.listener(move |o, _, _, cx| {
+                    if let Some(l) = &mut o.lookup {
+                        l.activate(i);
+                        if l.close { o.lookup = None; }
+                    }
+                    cx.notify();
+                }))
+        }).collect::<Vec<_>>();
+        overlay("musicbrainz").child(
+            div().id("mb-panel").w(px(850.)).max_w_full().max_h_full().overflow_y_scroll()
+                .p_5().flex().flex_col().gap_1().rounded_lg().bg(rgb(t.surface)).text_color(rgb(t.text)).text_sm()
+                .child(div().flex().items_center().gap_2()
+                    .child(div().flex_1().text_base().child("MusicBrainz"))
+                    .child(self.button("mb-close", "x", "Return to Edit info", &[], false, cx, |o, _, _| o.lookup = None)))
+                .child(div().flex().gap_3().items_center().flex_none()
+                    .child(div().flex_1().child(lookup.heading()))
+                    .children(lookup.image().map(|im| img(im).size(px(86.)).object_fit(gpui::ObjectFit::Contain))))
+                .child(div().text_color(rgb(t.accent_text)).child(lookup.message.clone()))
+                .children(entries)
+                .child(div().pt_2().flex().items_center().gap_2().flex_none()
+                    .child(self.choice("mb-back", "Back", "Esc", t.text, cx, |o| {
+                        if let Some(l) = &mut o.lookup { l.back(); if l.close { o.lookup = None; } }
+                    }))
+                    .child(div().flex_1().text_xs().text_color(rgb(t.text_dim)).child("↑ ↓ move   Enter select   Type to replace a value"))
+                    .when(count > 8, |d| d
+                        .child(self.choice("mb-prev", "Previous", "", t.text, cx, |o| if let Some(l) = &mut o.lookup { l.key("pageup", None) }))
+                        .child(format!("{} / {}", start / 8 + 1, count.div_ceil(8)))
+                        .child(self.choice("mb-next", "Next", "", t.text, cx, |o| if let Some(l) = &mut o.lookup { l.key("pagedown", None) })))
+                    .when(lookup.final_page(), |d| d.child(self.choice("mb-save", "Save", "⌘S", t.accent_text, cx, |o| o.save_lookup()))))
+        )
+    }
+
     fn render_info_sheet(&self, sheet: &tags::Sheet, cx: &mut Context<Self>) -> impl IntoElement {
         let t = t();
         let tracks: Vec<Track> = sheet.songs.iter().filter_map(|s| self.track_at(s)).collect();
@@ -7213,6 +7319,7 @@ impl Odeion {
                                     .text_color(rgb(t.text_dim))
                                     .child("Saved into the files, so other players see it too."),
                             )
+                            .child(self.choice("info-find", "MusicBrainz…", "⌘F", t.accent_text, cx, |o| o.find_info()))
                             .child(self.choice("info-cancel", "Cancel", "", t.text, cx, |odeion| odeion.info = None))
                             .child(self.choice("info-save", "Save", "⌘S", t.accent_text, cx, |odeion| odeion.save_info())),
                     )
@@ -10414,7 +10521,13 @@ impl Render for Odeion {
             .children(self.chord.map(|chord| self.render_chord(chord, cx)))
             .children(self.eq_sheet.map(|at| self.render_eq_sheet(at, cx)))
             .children(self.add_to.as_ref().map(|p| self.render_picker(p, cx)))
-            .children(self.info.as_ref().map(|sheet| self.render_info_sheet(sheet, cx)))
+            .children(self.info.as_ref().filter(|_| self.lookup.is_none()).map(|sheet| self.render_info_sheet(sheet, cx)))
+            .children(self.lookup.as_ref().map(|l| self.render_lookup(l, cx)))
+            .when(self.saving_info.as_ref().is_some_and(|s| s.songs > 1), |d| d.child(
+                div().absolute().top_10().right_4().bg(rgb(t().surface)).child(
+                    self.choice("stop-writing", "Stop after current file", "", t().text, cx, |o| {
+                        if let Some(s) = &o.saving_info { s.stop.store(true, std::sync::atomic::Ordering::Relaxed); }
+                    }))))
             .children(self.render_menu(cx))
     }
 }

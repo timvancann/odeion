@@ -39,6 +39,11 @@ came to play it.</sub></p>
 - Fix a song's title, artist, album, track and disc number, year or cover from its
   right-click menu (`⌘I`), or a whole album's at once. It's saved into the files, so
   other players see it too.
+- Find a song or album on [MusicBrainz](https://musicbrainz.org) from its menu or
+  Edit info. Choose a recording or a specific edition, compare the tags in each file,
+  and select the changes to save. You can add missing MusicBrainz IDs and preview
+  a front cover from the [Cover Art Archive](https://coverartarchive.org/).
+  Conflicting IDs stay untouched. You can include sibling disc folders explicitly.
 - Sort the library your way by dragging its fields into order: each artist's newest
   album first, or everything by genre, then artist. Numbers sort as numbers, and
   taggers' sort names file "The Beatles" under B.
@@ -101,9 +106,20 @@ Backing tracks in the sidebar.
 Your music stays where it is. Odeion writes to a song only when you edit its info, and
 then only its tags: the audio stays exactly as it was. Its cache, loops,
 sections, playlists and settings live in `~/Library/Application Support/odeion/`, or in
-another folder you choose in settings. Odeion only goes online when you choose Check for
-Updates in its menu, to ask GitHub for the latest release, and when you then choose
-Install, to download it. It installs only a release signed with its own key.
+another folder you choose in settings.
+
+Odeion goes online only when you ask. Check for Updates asks GitHub for the latest
+release and Install downloads it. Odeion installs only releases signed with its own key.
+MusicBrainz receives the search terms or IDs you select. A cover request sends the
+release or release group ID to the Cover Art Archive and fetches the image from the
+Internet Archive. Opening Edit info, scanning and playing music stay offline.
+
+Experimental audio identification requires an Odeion application key in the process
+environment (`ODEION_ACOUSTID_APP_KEY`) and a personal [AcoustID](https://acoustid.org/)
+key stored in macOS Keychain or Windows Credential Manager. Identify by audio lets you
+connect or disconnect. Only confirming identification sends a fingerprint and the
+song's duration to AcoustID, which can associate the request with you. The audio and
+file path stay on your computer. Identification hasn't been verified against live hits.
 
 ## Inspiration
 
@@ -137,7 +153,15 @@ Odeion stands on these projects:
   [vorbis-rs](https://github.com/ComunidadAylas/vorbis-rs).
 - [RustFFT](https://github.com/ejmahler/RustFFT) for the spectra behind beat finding.
 - [souvlaki](https://github.com/Sinono3/souvlaki) for media keys and Now Playing.
-- [ureq](https://github.com/algesten/ureq) for checking for updates, and
+- [MusicBrainz](https://musicbrainz.org), the [Cover Art Archive](https://coverartarchive.org)
+  and [AcoustID](https://acoustid.org) for metadata, artwork and audio identification.
+  [rusty-chromaprint](https://crates.io/crates/rusty-chromaprint) computes fingerprints,
+  [base64](https://crates.io/crates/base64) encodes them and [keyring](https://crates.io/crates/keyring)
+  stores the user key. [uuid](https://crates.io/crates/uuid) validates IDs,
+  [url](https://crates.io/crates/url) builds requests and [tempfile](https://crates.io/crates/tempfile)
+  makes exclusive working copies for tag edits.
+  [windows-sys](https://crates.io/crates/windows-sys) checks file identity on Windows.
+- [ureq](https://github.com/algesten/ureq) for lookups and checking for updates, and
   [minisign-verify](https://github.com/jedisct1/rust-minisign-verify) for checking
   they're genuine. Installing them in place follows Zed's updater.
 - Beat finding follows Böck and Widmer's SuperFlux onset detector and Dan Ellis's
@@ -155,9 +179,6 @@ Odeion stands on these projects:
 
 ## Roadmap
 
-- **Tags and covers from MusicBrainz.** Look up a song or album with missing tags or no
-  cover on [MusicBrainz](https://musicbrainz.org) and the Cover Art Archive, check the
-  match, and fill them in. Only when you ask, since it writes into your files.
 - **Stems from Moises, in Odeion.** Split a song into stems through the
   [Moises API](https://music.ai) with
   your own key, and get them back lined up on the song, ready to mute and solo.

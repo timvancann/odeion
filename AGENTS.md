@@ -13,10 +13,12 @@ A single GPUI app on `gpui-pre` 0.3.9, the maintained snapshot of Zed's GPUI (pi
 exactly, the version rsdisk and `gpui-component` 0.7.3 use; renamed to `gpui` in
 `Cargo.toml` so code says `gpui::`). Jasmijn's desktop app, whose patterns this copies,
 moves to the same version. Odeion is made on and for macOS, with a Windows build in
-trial (CI builds `odeion.exe`; Ctrl stands in for ⌘), no accounts, and no network except
-one request when the user chooses Check for Updates (`update.rs`, Tim 2026-11-08), and
-the download when they then choose Install (Tim, 2026-11-10): never on its own, nothing
-about the user sent.
+trial (CI builds `odeion.exe`; Ctrl stands in for ⌘), no Odeion account and no automatic network access.
+Only explicit actions go online. Check for Updates and Install contact GitHub.
+MusicBrainz gets the selected IDs or search terms, the Cover Art Archive and Internet
+Archive serve requested artwork, and a separate confirmation sends a fingerprint and
+duration to AcoustID with app and user keys. Never send audio or paths. No lookups
+during scanning, playback, typing or opening Edit info.
 
 **Odeion is going public** (Tim, 2026-10-09), source-available under the PolyForm
 Noncommercial 1.0.0 licence (Tim, 2026-11-07, replacing the GPL-3.0: free for
@@ -147,6 +149,11 @@ and draws:
   where a scale falls on a standard-tuned neck.
 - `media.rs`: the media keys and Now Playing via souvlaki. macOS sends media keys to the
   app that last reported a song, not as key presses, so this is the only way in.
+- `musicbrainz/` holds the lookup sheet, worker lifetime, shared request gate,
+  matching and per-file proposals. Review actual tags independently from the displayed
+  path hints and manual draft. Suggest only missing fields on mutual unique matches.
+  IDs are opt-in and additive. AcoustID needs `ODEION_ACOUSTID_APP_KEY` at runtime
+  and a user key in the native credential store. Keep ordinary tests offline.
 - `tags.rs`: Edit info (plan 04; Tim, 2026-11-27, "into the files of course"): the
   sheet's rules (a field per row, worked as a spreadsheet's cells: a highlighted field
   is selected whole, typing replaces it and ⌫ clears it, Enter or a click on it edits
@@ -160,7 +167,7 @@ and draws:
   atoms), never lofty's generic tag, which drops what it can't hold; written as 2.3, ID3
   lost the sort-order frames taggers put in. lofty's ID3 `set_date` adds a second TDRC
   beside one read from the file (the old year kept winning), so `set_id3` removes TDRC
-  first. The tags go into a hidden copy beside the file (`.<name>.odeion`, no audio
+  first. The tags go into a hidden copy beside the file (a unique exclusive temporary file with no audio
   extension, so a scan skips it), read back and checked (`check`: same audio
   properties, every edited field as asked, every other item and picture of the main
   tag still there, or nothing is written), then renamed over the file: a failure leaves
@@ -210,7 +217,7 @@ path is read from the deepest listed folder holding it. Tags and embedded covers
 over the path, and a file with tags is only what they say (Tim, 2026-11-28: an artist,
 album or track number cleared in Edit info came back from the folders): the path
 stands in for files without any tags, and for a missing title; Edit info (⌘I, a song's menu, "Edit info of all…" on an album or artist)
-changes them in the files themselves, the only time Odeion writes to a song. A listed folder a scan can't open shows an error ("can't read
+changes them in the files themselves, alongside confirmed MusicBrainz edits the only time Odeion writes to a song. A listed folder a scan can't open shows an error ("can't read
 ~/Music: ...") and "can't read" beside it in settings.
 
 **Backing tracks** (Tim, 2026-11-24: bought or YouTube jam tracks that aren't songs
@@ -681,18 +688,9 @@ Ideas Tim liked but hasn't asked for yet. Check with him before building one.
 - **Gapless playback, and blending** (Tim, 2026-10-08, backburner): no gap between
   songs that run into each other, and a toggle to fade subtly from the end of one song
   into the next. Something to experiment with, not a request yet.
-- **Tags and covers from MusicBrainz** (Tim, 2026-11-08, on the README's roadmap): look
-  up songs or an album with missing tags or no cover on MusicBrainz and the Cover Art
-  Archive (by the MusicBrainz IDs already in the tags when there are some), show the
-  match, and write it into the files only after the user confirms. The writing is
-  `tags::write`, built for Edit info: a match can fill the Edit info sheet. It is network
-  access, so the network lines here and in the README change with it. MusicBrainz asks
-  for a descriptive User-Agent and at most one request a second.
 - **Stems from Moises, in Odeion** (Tim, 2026-11-07, waiting on API access): split a
   song into stems through the Moises developer API (now Music.AI) and add them as a
   variation. Bring your own key: each user's key in the macOS Keychain, never in
-  `settings.json` or the source, and the feature off until a key is set. It would be
-  Odeion's first network access beyond the update check, so the network lines here and
-  in the README change with it; nothing uploads without a deliberate action on one song, after saying the
+  `settings.json` or the source, and the feature off until a key is set. Update the network disclosures here and in the README. Nothing uploads without a deliberate action on one song, after saying the
   file goes to Moises. Downloaded stems are untrusted files: Odeion names them, caps
   their size and checks they decode before linking them.

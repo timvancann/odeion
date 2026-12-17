@@ -1,6 +1,6 @@
 //! Editing a song's info: its title, artist, album, track and disc number, year and
 //! cover, written into the file's own tags so every other player sees them too (Tim,
-//! 2026-11-27). The sheet's rules are pure; `write` does the file work.
+//! 2026-11-27). The sheet's rules are pure; `write_checked` does the file work.
 //!
 //! Each format is written through its own tag (ID3v2 for MP3, AIFF and WAV, Vorbis
 //! comments for FLAC and Ogg, MP4 atoms for M4A), never through lofty's generic tag,
@@ -249,14 +249,25 @@ pub struct Edit {
     pub year: Option<Option<u32>>,
     /// A JPEG or PNG to become the front cover.
     pub cover: Option<Vec<u8>>,
+    pub ids: [Option<uuid::Uuid>; 4],
 }
 
 /// An image file as a cover to embed: as it is when it's a JPEG or PNG of at most
 /// `COVER_SIZE` pixels across, otherwise scaled down into a JPEG.
 pub fn cover(image: &Path) -> Result<Vec<u8>, String> {
     let data = std::fs::read(image).map_err(|e| e.to_string())?;
+    cover_bytes(data)
+}
+
+pub fn cover_bytes(data: Vec<u8>) -> Result<Vec<u8>, String> {
     let format = image::guess_format(&data).map_err(|_| "not a JPEG or PNG image".to_string())?;
-    let picture = image::load_from_memory(&data).map_err(|_| "not a JPEG or PNG image".to_string())?;
+    let mut reader = image::ImageReader::with_format(std::io::Cursor::new(&data), format);
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(8192);
+    limits.max_image_height = Some(8192);
+    limits.max_alloc = Some(128 << 20);
+    reader.limits(limits);
+    let picture = reader.decode().map_err(|_| "not a JPEG or PNG image".to_string())?;
     let small = picture.width().max(picture.height()) <= COVER_SIZE;
     if small && matches!(format, image::ImageFormat::Jpeg | image::ImageFormat::Png) {
         return Ok(data);
@@ -267,28 +278,86 @@ pub fn cover(image: &Path) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
-/// Writes `edit` into the tags of the file at `path`, through a checked copy that then
-/// replaces it.
-pub fn write(path: &Path, edit: &Edit) -> Result<(), String> {
+pub const ID_KEYS: [ItemKey; 4] = [ItemKey::MusicBrainzRecordingId, ItemKey::MusicBrainzTrackId,
+    ItemKey::MusicBrainzReleaseId, ItemKey::MusicBrainzReleaseGroupId];
+const NAMES: [&str; 4] = ["MusicBrainz Track Id", "MusicBrainz Release Track Id", "MusicBrainz Album Id", "MusicBrainz Release Group Id"];
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Stamp {
+    size: u64,
+    modified: std::time::SystemTime,
+    #[cfg(any(unix,windows))]
+    identity: (u64, u64),
+}
+
+pub fn stamp(path: &Path) -> Result<Stamp, String> {
+    #[cfg(unix)]
+    use std::os::unix::fs::MetadataExt;
+    let m = path.symlink_metadata().map_err(|e| e.to_string())?;
+    if !m.is_file() { return Err("expected a regular file, not a link".into()); }
+    #[cfg(unix)]
+    if m.nlink() != 1 { return Err("can't replace a hard-linked song".into()); }
+    Ok(Stamp { size: m.len(), modified: m.modified().map_err(|e| e.to_string())?,
+        #[cfg(unix)]
+        identity: (m.dev(), m.ino()),
+        #[cfg(windows)]
+        identity: windows_identity(path)?,
+    })
+}
+
+#[cfg(windows)]
+fn windows_identity(path:&Path)->Result<(u64,u64),String>{
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::{BY_HANDLE_FILE_INFORMATION,GetFileInformationByHandle,FILE_ATTRIBUTE_REPARSE_POINT};
+    let file=std::fs::File::open(path).map_err(|e|e.to_string())?;
+    let mut info=std::mem::MaybeUninit::<BY_HANDLE_FILE_INFORMATION>::uninit();
+    // The file owns this handle until after the call. Success initializes the output.
+    let info=unsafe{
+        if GetFileInformationByHandle(file.as_raw_handle(),info.as_mut_ptr())==0{
+            return Err(std::io::Error::last_os_error().to_string())
+        }
+        info.assume_init()
+    };
+    if info.nNumberOfLinks!=1||info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT!=0{
+        return Err("Can't replace a linked song".into())
+    }
+    Ok((info.dwVolumeSerialNumber as u64,(info.nFileIndexHigh as u64)<<32 | info.nFileIndexLow as u64))
+}
+
+#[cfg(test)]
+fn write(path: &Path, edit: &Edit) -> Result<(), String> {
+    write_checked(path, &stamp(path)?, edit)
+}
+
+pub fn write_checked(path: &Path, expected: &Stamp, edit: &Edit) -> Result<(), String> {
+    let fresh = || if stamp(path)? == *expected { Ok(()) } else { Err("file changed, review again".to_string()) };
+    fresh()?;
     let kind = Probe::open(path)
         .map_err(|e| e.to_string())?
         .guess_file_type()
         .map_err(|e| e.to_string())?
         .file_type()
         .ok_or("not a format Odeion can write tags into")?;
-    let name = path.file_name().ok_or("no file name")?.to_string_lossy();
-    // No audio extension, so a scan meanwhile doesn't take it for a song.
-    let copy = path.with_file_name(format!(".{name}.odeion"));
-    let done = std::fs::copy(path, &copy)
-        .map_err(|e| e.to_string())
-        .and_then(|_| write_into(&copy, kind, edit))
-        .and_then(|()| check(path, &copy, kind, edit))
-        // Fails on Windows while the song plays: the file is open there.
-        .and_then(|()| std::fs::rename(&copy, path).map_err(|e| e.to_string()));
-    if done.is_err() {
-        let _ = std::fs::remove_file(&copy);
+    let mut temp = tempfile::Builder::new().prefix(".odeion-").tempfile_in(path.parent().ok_or("no parent")?)
+        .map_err(|e| e.to_string())?;
+    let mut source = std::fs::File::open(path).map_err(|e| e.to_string())?;
+    let permissions = source.metadata().map_err(|e| e.to_string())?.permissions();
+    if permissions.readonly() { return Err("read-only song".into()); }
+    fresh()?;
+    std::io::copy(&mut source, &mut temp).map_err(|e| e.to_string())?;
+    drop(source);
+    let copy = temp.into_temp_path();
+    write_into(&copy, kind, edit)?;
+    check(path, &copy, kind, edit)?;
+    std::fs::set_permissions(&copy, permissions).map_err(|e| e.to_string())?;
+    fresh()?;
+    copy.persist(path).map_err(|e| e.to_string())
+}
+
+fn vorbis_ids(tag: &mut lofty::ogg::tag::VorbisComments, edit: &Edit) {
+    for (name, id) in ["MUSICBRAINZ_TRACKID","MUSICBRAINZ_RELEASETRACKID","MUSICBRAINZ_ALBUMID","MUSICBRAINZ_RELEASEGROUPID"].into_iter().zip(edit.ids) {
+        if let Some(id) = id { tag.insert(name.into(), id.to_string()); }
     }
-    done
 }
 
 fn write_into(path: &Path, kind: FileType, edit: &Edit) -> Result<(), String> {
@@ -332,6 +401,7 @@ fn write_into(path: &Path, kind: FileType, edit: &Edit) -> Result<(), String> {
             let mut audio = lofty::flac::FlacFile::read_from(&mut file, parse).map_err(err)?;
             let mut tag = audio.vorbis_comments_mut().map(std::mem::take).unwrap_or_default();
             apply(&mut tag, edit);
+            vorbis_ids(&mut tag, edit);
             if let Some(data) = &edit.cover {
                 // A FLAC file keeps its pictures in blocks of its own, but a cover inside
                 // the comments would still be read first by some players.
@@ -349,6 +419,7 @@ fn write_into(path: &Path, kind: FileType, edit: &Edit) -> Result<(), String> {
             let mut audio = lofty::ogg::VorbisFile::read_from(&mut file, parse).map_err(err)?;
             let tag = audio.vorbis_comments_mut();
             apply(tag, edit);
+            vorbis_ids(tag, edit);
             if let Some(data) = &edit.cover {
                 for kind in COVERS {
                     tag.remove_picture_type(kind);
@@ -367,6 +438,12 @@ fn write_into(path: &Path, kind: FileType, edit: &Edit) -> Result<(), String> {
                 tag.remove_pictures();
                 tag.insert_picture(front(data));
             }
+            use lofty::mp4::{Atom, AtomData, AtomIdent};
+            for (name, id) in NAMES.into_iter().zip(edit.ids) {
+                if let Some(id) = id {
+                    tag.insert(Atom::new(AtomIdent::Freeform { mean: "com.apple.iTunes".into(), name: name.into() }, AtomData::UTF8(id.to_string())));
+                }
+            }
             audio.set_ilst(tag);
             file.seek(SeekFrom::Start(0)).map_err(|e| e.to_string())?;
             audio.save_to(&mut file, WriteOptions::default()).map_err(err)?;
@@ -377,6 +454,13 @@ fn write_into(path: &Path, kind: FileType, edit: &Edit) -> Result<(), String> {
 }
 
 fn set_id3(tag: &mut Id3v2Tag, edit: &Edit) {
+    use lofty::id3::v2::{Frame, UniqueFileIdentifierFrame};
+    if let Some(id) = edit.ids[0] {
+        tag.insert(Frame::UniqueFileIdentifier(UniqueFileIdentifierFrame::new("http://musicbrainz.org".to_owned(), id.to_string().into_bytes())));
+    }
+    for (name, id) in NAMES.into_iter().zip(edit.ids).skip(1) {
+        if let Some(id) = id { tag.insert_user_text(name.into(), id.to_string()); }
+    }
     // lofty's `set_date` adds a date frame beside one read from the file instead of
     // replacing it, and the old one still reads first: the year never changed.
     if edit.year.is_some()
@@ -441,6 +525,7 @@ fn edited(edit: &Edit) -> Vec<ItemKey> {
             keys.extend_from_slice(these);
         }
     }
+    keys.extend(ID_KEYS.into_iter().zip(edit.ids).filter_map(|(key,id)| id.map(|_| key)));
     keys
 }
 
@@ -483,7 +568,10 @@ fn check(original: &Path, copy: &Path, kind: FileType, edit: &Edit) -> Result<()
     }
     // Something new may appear (lofty names itself in a FLAC comment block it creates);
     // nothing may go or change.
-    if let Some(item) = was.0.iter().find(|i| !now.0.contains(i)) {
+    let mut remaining = now.0.iter().peekable();
+    for item in &was.0 {
+        while remaining.next_if(|v| *v < item).is_some() {}
+        if remaining.next_if_eq(&item).is_some() { continue; }
         let what = item.split('=').next().unwrap_or_default();
         return Err(format!("writing would have lost or changed a tag Odeion doesn't edit ({what})"));
     }
@@ -491,6 +579,14 @@ fn check(original: &Path, copy: &Path, kind: FileType, edit: &Edit) -> Result<()
     // all: every field then reads back empty, as asked.
     let empty = lofty::tag::Tag::new(after.primary_tag_type());
     let tag = after.primary_tag().unwrap_or(&empty);
+    for (key, id) in ID_KEYS.into_iter().zip(edit.ids) {
+        if let Some(id) = id {
+            if id.is_nil() || before.tags().iter().any(|t| t.get(key).is_some()) ||
+                !tag.get_strings(key).eq([id.to_string().as_str()]) {
+                return Err("couldn't safely add MusicBrainz IDs".into());
+            }
+        }
+    }
     let text = |asked: &Option<String>, got: Option<std::borrow::Cow<str>>| match asked {
         Some(v) => got.map(|g| g.trim().to_string()).unwrap_or_default() == *v,
         None => true,
@@ -515,7 +611,7 @@ fn check(original: &Path, copy: &Path, kind: FileType, edit: &Edit) -> Result<()
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use lofty::tag::Tag;
 
@@ -651,7 +747,7 @@ mod tests {
     }
 
     /// A second of 8 kHz 16-bit mono PCM.
-    fn wav(audio: &[u8]) -> Vec<u8> {
+    pub(crate) fn wav(audio: &[u8]) -> Vec<u8> {
         let mut f = b"RIFF".to_vec();
         f.extend((36 + audio.len() as u32).to_le_bytes());
         f.extend(b"WAVEfmt ");
@@ -725,6 +821,7 @@ mod tests {
             disc: Some(Some(1)),
             year: Some(Some(1983)),
             cover: Some(png(8, 8)),
+            ids: std::array::from_fn(|i| Some(uuid::Uuid::from_u128(i as u128 + 1))),
         }
     }
 
@@ -734,8 +831,17 @@ mod tests {
         let dir = scratch(name);
         let path = dir.join(name);
         std::fs::write(&path, bytes).unwrap();
+        let packets = || {
+            let mut reader = crate::wave::open(&path).unwrap();
+            let mut data = Vec::new();
+            while let Ok(packet) = reader.next_packet() { data.push(packet.data); }
+            assert!(!data.is_empty());
+            data
+        };
+        let before = name.ends_with(".ogg").then(packets);
         let edit = every_field();
         write(&path, &edit).unwrap();
+        if let Some(before) = before { assert_eq!(before, packets()); }
         let file = Probe::open(&path).unwrap().read().unwrap();
         let tag = file.primary_tag().unwrap();
         assert_eq!(tag.title().as_deref(), Some("Rainbow in the Dark"), "{name}");
@@ -743,7 +849,7 @@ mod tests {
         assert_eq!(tag.album().as_deref(), Some("Holy Diver"), "{name}");
         assert_eq!((tag.track(), tag.disk()), (Some(9), Some(1)), "{name}");
         assert_eq!(tag.date().map(|d| d.year), Some(1983), "{name}");
-        let front = tag.pictures().iter().find(|p| p.pic_type() == PictureType::CoverFront);
+        let front = tag.pictures().iter().find(|p| file.file_type() == FileType::Mp4 || p.pic_type() == PictureType::CoverFront);
         assert_eq!(front.map(|p| p.data()), edit.cover.as_deref(), "{name}");
         if let Some(audio) = audio {
             let now = std::fs::read(&path).unwrap();
@@ -757,6 +863,39 @@ mod tests {
         assert_eq!((tag.album(), tag.date()), (None, None), "{name}");
         assert_eq!(tag.title().as_deref(), Some("Rainbow in the Dark"), "{name}: other fields stay");
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn writes_mp4() {
+        let bytes = include_bytes!("../tests/fixtures/silence.m4a");
+        let at = bytes.windows(4).position(|w| w == b"mdat").unwrap();
+        let size = u32::from_be_bytes(bytes[at-4..at].try_into().unwrap()) as usize;
+        round_trip("song.m4a", bytes.to_vec(), Some(&bytes[at+4..at+size-4]));
+    }
+
+    #[test]
+    fn unrelated_native_identifiers_survive_and_existing_ids_cannot_be_overwritten() {
+        use lofty::id3::v2::{Frame, UniqueFileIdentifierFrame};
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("ids.mp3");
+        std::fs::write(&path, encoded(crate::export::Format::Mp3)).unwrap();
+        let mut native = Id3v2Tag::default();
+        native.insert(Frame::UniqueFileIdentifier(UniqueFileIdentifierFrame::new("other".to_string(), vec![1,2,3])));
+        native.insert_user_text("Unrelated".into(), "Keep me".into());
+        native.save_to_path(&path,WriteOptions::default()).unwrap();
+        let edit = every_field();
+        write(&path,&edit).unwrap();
+        let before=std::fs::read(&path).unwrap();
+        let mut file=std::fs::File::open(&path).unwrap();
+        let audio=lofty::mpeg::MpegFile::read_from(&mut file,ParseOptions::new()).unwrap();
+        let tag=audio.id3v2().unwrap();
+        assert_eq!(tag.get_user_text("Unrelated"),Some("Keep me"));
+        assert!(tag.into_iter().any(|frame|matches!(frame, Frame::UniqueFileIdentifier(v) if v.owner=="other" && v.identifier.as_ref()==[1,2,3])));
+        let mut conflicting = edit;
+        conflicting.ids[0]=Some(uuid::Uuid::from_u128(10));
+        assert!(write(&path,&conflicting).is_err());
+        assert_eq!(std::fs::read(&path).unwrap(),before);
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(),1);
     }
 
     #[test]
@@ -784,7 +923,7 @@ mod tests {
         std::fs::create_dir_all(&song).unwrap();
         let path = song.join("1. Rainbow in the Dark.wav");
         std::fs::write(&path, wav(&noise(16_000))).unwrap();
-        let read = || crate::scan::reread(std::slice::from_ref(&dir), &path, &dir.join("covers"));
+        let read = || crate::scan::reread(std::slice::from_ref(&dir), &path, &dir.join("covers")).unwrap();
         // Without tags, the folders and the file name say what they can.
         let t = read();
         assert_eq!((t.title.as_str(), t.artist.as_str(), t.album.as_str(), t.number), ("Rainbow in the Dark", "Dio", "Holy Diver", Some(1)));

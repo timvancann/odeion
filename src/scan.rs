@@ -145,7 +145,7 @@ pub fn formats() -> Vec<String> {
 }
 
 /// The folder a file's Artist/Album path is read from: the deepest of `roots` holding it.
-fn root_of<'a>(roots: &'a [PathBuf], path: &Path) -> &'a Path {
+pub(crate) fn root_of<'a>(roots: &'a [PathBuf], path: &Path) -> &'a Path {
     roots
         .iter()
         .filter(|r| path.starts_with(r))
@@ -253,27 +253,34 @@ pub fn tag_in_background(todo: Vec<Track>, covers: PathBuf) -> Receiver<Track> {
 /// A file read afresh, after Odeion wrote its tags: what its path says under the deepest
 /// of `roots` holding it, then its tags, with its new size and time so a scan doesn't
 /// read it again.
-pub fn reread(roots: &[PathBuf], path: &Path, covers: &Path) -> Track {
+pub fn reread(roots: &[PathBuf], path: &Path, covers: &Path) -> Result<Track, String> {
     let meta = std::fs::metadata(path).ok();
     let size = meta.as_ref().map_or(0, |m| m.len());
     let modified = meta
         .and_then(|m| m.modified().ok())
         .and_then(|m| m.duration_since(UNIX_EPOCH).ok())
         .map_or(0, |d| d.as_secs());
-    read_tags(Track::from_path(root_of(roots, path), path, size, modified), covers)
+    let mut track = Track::from_path(root_of(roots, path), path, size, modified);
+    read_into(&mut track, covers)?;
+    Ok(track)
 }
 
 /// The track with what its tags say. A file that can't be read keeps what its path said,
 /// and is marked read so it isn't tried again until it changes.
 fn read_tags(mut track: Track, covers: &Path) -> Track {
+    let _ = read_into(&mut track, covers);
+    track
+}
+
+fn read_into(track: &mut Track, covers: &Path) -> Result<(), String> {
     track.tagged = true;
     track.reader = READER;
     let file = Probe::open(&track.path).and_then(|p| p.options(ParseOptions::new()).read());
-    let Ok(file) = file else { return track };
+    let file = file.map_err(|e|e.to_string())?;
     let length = file.properties().duration();
     track.seconds = (!length.is_zero()).then(|| length.as_secs_f64().round() as u64);
     let Some(tag) = file.primary_tag().or_else(|| file.first_tag()) else {
-        return track;
+        return Ok(());
     };
     let text = |s: Option<std::borrow::Cow<str>>| s.map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
     // A file with tags is what they say: the folders and the file name only stand in for
@@ -298,7 +305,7 @@ fn read_tags(mut track: Track, covers: &Path) -> Track {
         .find(|p| p.pic_type() == PictureType::CoverFront)
         .or(pictures.first());
     track.cover = picture.and_then(|p| thumbnail(p.data(), covers));
-    track
+    Ok(())
 }
 
 /// A small JPEG of the cover in the cache, named after its content so an album's tracks
@@ -401,7 +408,7 @@ mod tests {
         tag.insert_text(ItemKey::AlbumTitleSortOrder, "Help".into());
         file.insert_tag(tag);
         file.save_to_path(&path, WriteOptions::default()).unwrap();
-        let t = reread(std::slice::from_ref(&dir), &path, &dir.join("covers"));
+        let t = reread(std::slice::from_ref(&dir), &path, &dir.join("covers")).unwrap();
         assert_eq!(t.artist, "The Beatles");
         assert_eq!(t.genre.as_deref(), Some("Rock"));
         assert_eq!(t.sort_artist.as_deref(), Some("Beatles, The"));

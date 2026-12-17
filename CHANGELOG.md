@@ -5,6 +5,17 @@ release's notes on GitHub.
 
 ## Unreleased
 
+**New**
+
+- Find a song or album on MusicBrainz, compare editions and preview a front cover.
+  Choose which tags and missing IDs to save in each file. With AcoustID configured,
+  you can also try identifying a song by its sound.
+
+**Fixed**
+
+- Saving info leaves existing temporary files alone and stops if a reviewed song
+  has changed on disk.
+
 ## 0.11.0 (2026-12-04)
 
 Scales at hand while you practise, and settings that survive opening an older Odeion.

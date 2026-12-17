@@ -5,24 +5,33 @@ edition = "2024"
 license = "PolyForm-Noncommercial-1.0.0"
 
 [dependencies]
+base64 = "0.22"
 gpui = { package = "gpui-pre", version = "=0.3.9" }
 # runtime_shaders: the Metal toolchain doesn't run here, see AGENTS.md.
 gpui_platform ={ package = "gpui-pre-platform", version = "=0.3.9", features = ["font-kit", "runtime_shaders"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+keyring = { version = "3.6.3", features = ["apple-native", "windows-native"] }
 lofty = "0.25.4"
 minisign-verify = "0.3.0"
 mp3lame-encoder = "0.3.0"
 raw-window-handle = "0.6"
 rodio = { version = "0.22.2", features = ["symphonia-aiff"] }
 rustfft = "6"
+rusty-chromaprint = "0.3.0"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.151"
 signalsmith-stretch = "0.1"
 souvlaki = "0.8"
 strum = { version = "0.28", features = ["derive"] }
 symphonia = { version = "=0.5.5", features = ["mp3", "flac", "pcm", "vorbis", "ogg", "wav", "aiff", "isomp4", "aac", "alac"] }
+tempfile = "3"
 ureq = "3.5.1"
+url = "2"
+uuid = "1"
 vorbis_rs = "0.5.6"
 
 [build-dependencies]
 embed-resource = "3"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem", "Win32_Foundation"] }
