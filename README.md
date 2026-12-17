@@ -6,115 +6,102 @@
 </h1>
 
 <p align="center">
-  A music player and a practice tool in one.<br>
-  Listen to your own library, or loop the solo, slow it down, mute the guitar and play along.
+  <strong>A music player for learning songs by ear.</strong><br>
+  Loop the tricky bit, slow it down and play along with your own music.
 </p>
 
 <p align="center">
   <a href="https://github.com/timvancann/odeion/releases/latest/download/Odeion-macOS.zip"><img src="https://img.shields.io/badge/Download_for_macOS-2350d6?style=for-the-badge&logo=apple&logoColor=white" alt="Download for macOS"></a>
-  <a href="https://github.com/timvancann/odeion/releases/latest/download/Odeion-Windows.zip"><img src="https://img.shields.io/badge/Download_for_Windows-2350d6?style=for-the-badge&logo=windows&logoColor=white" alt="Download for Windows"></a>
+  <a href="https://github.com/timvancann/odeion/releases/latest/download/Odeion-Windows.zip"><img src="https://img.shields.io/badge/Download_for_Windows_(trial)-2350d6?style=for-the-badge&logo=windows&logoColor=white" alt="Download for Windows (trial build)"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/timvancann/odeion/releases/latest"><img src="https://img.shields.io/github/v/release/timvancann/odeion?label=release&color=2350d6" alt="Latest release"></a>
-  <a href="https://github.com/timvancann/odeion/releases"><img src="https://img.shields.io/github/downloads/timvancann/odeion/total?color=2350d6" alt="Downloads"></a>
-  <a href="https://github.com/timvancann/odeion/actions/workflows/ci.yml"><img src="https://github.com/timvancann/odeion/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/licence-PolyForm_Noncommercial-18181b" alt="Licence: PolyForm Noncommercial"></a>
+  <a href="#get-started">Get started</a> ·
+  <a href="https://youtu.be/_kaOeKP2ras">Five-minute demo (earlier interface)</a> ·
+  <a href="CHANGELOG.md">What's new</a> ·
+  <a href="LICENSE">Free for noncommercial use</a>
 </p>
 
-<a href="https://youtu.be/_kaOeKP2ras"><img src="docs/demo.gif" alt="Searching the library, opening a song in practice mode, a loop playing, then the song's stems with the lead guitar muted"></a>
+![Practice in dark mode. The solo from 2:00 to 2:24 is looping at 85% speed, with lead guitar muted and four other stems audible.](docs/readme/practice.png)
 
-<p align="center"><a href="https://youtu.be/_kaOeKP2ras"><b>Watch the five-minute demo</b></a></p>
+*Screenshots show Odeion 0.12.0 with a demo library.*
 
-<p align="center"><sub>Named after the <a href="https://en.wikipedia.org/wiki/Odeon_(building)">odeion</a>,
-the small concert hall of ancient Greece, where people came to hear music and musicians
-came to play it.</sub></p>
+## Learn a solo, a few bars at a time
 
-## What it does
+The solo in *High Water* runs from 2:00 to 2:24. In the screenshot above,
+it's looping at 85% speed with the lead guitar muted so you can play the part.
 
-**Listen**
+With one hand on the guitar, you can do the rest with the mouse. Play stays
+centred between Restart and Loop, even when you switch recordings.
 
-- Your own music folder, opened instantly, even with thousands of songs.
-- Search as you type, albums, artists, favourites, a queue and playlists.
-- Fix a song's title, artist, album, track and disc number, year or cover from its
-  right-click menu (`⌘I`), or a whole album's at once. It's saved into the files, so
-  other players see it too.
-- Find a song or album on [MusicBrainz](https://musicbrainz.org) from its menu or
-  Edit info. Compare editions alongside the tags in your file and edit the suggestions
-  before saving. For an album, expand any song to see its changes or skip it entirely.
-  You can add missing MusicBrainz IDs and preview
-  a front cover from the [Cover Art Archive](https://coverartarchive.org/).
-  Conflicting IDs stay untouched. You can include sibling disc folders explicitly.
-- Sort the library your way by dragging its fields into order: each artist's newest
-  album first, or everything by genre, then artist. Numbers sort as numbers, and
-  taggers' sort names file "The Beatles" under B.
+1. **Find the phrase.** Drag across the waveform to loop it. Turn on Grid to
+   snap to beats detected in the recording, even when the drummer speeds up.
+   Click Fit to get a closer look, then drag either edge to fine-tune it.
+2. **Slow it down.** Change speed from 25% to 110% without changing pitch.
+   If your guitar is tuned down half a step, lower the recording a semitone too.
+3. **Take the lead.** Drop in a backing track or stems from [Moises](https://moises.ai)
+   or another splitter. Odeion lines them up with the original when it finds a
+   match. Solo the guitar to hear the phrasing, then mute it and play the part yourself.
+4. **Work back up to tempo.** Start the speed trainer and keep playing.
+   By default it starts at 70%, adds five percentage points every two repeats
+   and holds at 100%. You can change all four settings.
 
-![The library](docs/screenshots/library.png)
+Save the loop as a named section and it's in the sidebar for tomorrow.
+Each recording keeps its own sections, loop and marker. You can also export a
+pass as MP3 or Ogg, as recorded or with your practice speed, pitch and stem mix.
 
-**Practise**
+## Get started
 
-- Click a cover to play or pause, or open Practice straight from a song row.
-  Play stays in the same place in Library, Practice and Scales, with Restart
-  and Loop on either side.
-- Switch recordings and jump to named sections from the left sidebar.
-  Fit the loop to the waveform and adjust each stem on its own slider.
-- Start with the whole song in view and Follow off. When you reopen Odeion,
-  it remembers the zoom, where you were looking and whether Follow was on.
-- Drag across the waveform to loop a part, gapless.
-- Slow down or change key without the other changing, plus a speed trainer.
-- Drop in stems ([Moises](https://moises.ai) or any splitter) or a backing track; Odeion
-  lines them up. Mute or solo with one key.
-- Backing tracks that aren't songs (jam tracks you bought or downloaded) in a folder of
-  their own, listed apart from your music and practised like any song.
-- Beats found from the recording, so loops snap to them even on records that drift.
-- Name sections and drop a marker. Every song comes back as you left it.
-- Export a loop or a section as MP3 or Ogg, slowed and shifted as you play it or as
-  recorded, with the stems as you hear them.
-- A scales reference: 27 scales in any key, the one you pick drawn across the neck, the
-  seven-note ones with their seventh chords and where each chord belongs.
+- **[Download for macOS](https://github.com/timvancann/odeion/releases/latest/download/Odeion-macOS.zip)**
+  (macOS 13 or later, Apple silicon and Intel). Unzip and drag Odeion into Applications.
+- **[Download for Windows](https://github.com/timvancann/odeion/releases/latest/download/Odeion-Windows.zip)**
+  (trial build). Unzip and run `odeion.exe`. Windows may warn about an unknown publisher.
 
-![A song with its stems](docs/screenshots/stems.png)
+Choose your music folder when Odeion opens. Click a cover to play or pause,
+or choose **Practice** on a song row to go straight to its waveform.
+New songs open fully zoomed out with Follow off. When you reopen Odeion,
+the last song is paused where you left it, with your zoom and Follow setting restored.
 
-![The scales reference](docs/screenshots/scales.png)
+Odeion plays **MP3, FLAC, WAV, AIFF, M4A (AAC and ALAC) and Ogg**.
+Listening and practising work offline, without an account.
 
-**Everywhere**
+## Keep a rehearsal set ready
 
-- Keyboard first (Mac or Vim keys), every key also a button. `⌘?` lists them all.
-- Right-click menus, a 10-band EQ, media keys, light and dark.
-- Two colour schemes: T3 (cool greys, clear blue) and Gold (warm paper, gold).
-- Plays mp3, flac, wav, aiff, m4a (AAC and ALAC) and ogg.
+![Library in light mode with High Water selected, three rehearsal playlists and three songs queued.](docs/readme/library.png)
 
-## Getting started
+Put the set in a playlist, queue a song to play next or search within an
+album, artist or playlist. Add folders of jam tracks under **Backing tracks**
+in Settings to keep them out of your main library.
 
-**macOS** (13 or later, Apple silicon and Intel):
-[download the latest Odeion](https://github.com/timvancann/odeion/releases/latest/download/Odeion-macOS.zip),
-unzip it and drag Odeion into Applications. If macOS says it can't check the app, open
-it once, then click Open Anyway in System Settings, Privacy & Security.
+You can sort by several fields, use a ten-band EQ and control playback with
+media keys. Choose light or dark, blue or gold, and Mac or Vim keyboard controls.
+The keyboard button shows the shortcuts for the view you're in.
 
-**Windows** (new, still being tried out):
-[download the latest Odeion](https://github.com/timvancann/odeion/releases/latest/download/Odeion-Windows.zip),
-unzip it and run `odeion.exe`. Windows warns about an unknown publisher the first time:
-click More info, then Run anyway. Ctrl does what ⌘ does on a Mac.
+## Check the fretboard while the song plays
 
-Older versions are on the [Releases](https://github.com/timvancann/odeion/releases) page.
+Pick any key and one of 27 scales. The fretboard shows where the notes fall in
+standard tuning. For seven-note scales, expand the row to see the seventh chords.
+Click a chord to find the other scales it belongs to.
 
-Or build it yourself, with [Rust](https://rustup.rs),
-[just](https://github.com/casey/just) and
-[resvg](https://github.com/linebender/resvg) (for the app icon):
+![A Dorian on the guitar neck, with roots in blue, the scale formula and the seven chords from Am7 to Gmaj7.](docs/readme/scales.png)
 
-```sh
-just run       # run from source
-just install   # build Odeion.app into ~/Applications
-```
+## Your files and privacy
 
-On first start Odeion asks for the folder your music is in. Add more in settings (`⌘,`),
-and there too the folders of backing tracks, which stay out of the library and show under
-Backing tracks in the sidebar.
+Your music stays in its folders. Practice settings, sections and playlists live
+in Odeion's data folder. You can change it in Settings. The defaults are
+`~/Library/Application Support/odeion/` on macOS and `%APPDATA%\odeion` on Windows.
 
-Your music stays where it is. Odeion writes to a song only when you edit its info, and
-then only its tags: the audio stays exactly as it was. Its cache, loops,
-sections, playlists and settings live in `~/Library/Application Support/odeion/`, or in
-another folder you choose in settings.
+**Edit info** writes tags and cover art to the files when you save, so other
+players see your changes too. You can edit one song or a whole album. The audio
+stays untouched.
+
+<details>
+<summary>Optional lookups, audio identification and updates</summary>
+
+Use [MusicBrainz](https://musicbrainz.org) to compare editions, review proposed
+changes beside your own tags and preview covers. Edit suggestions or skip
+individual tracks before saving. Adding missing IDs is optional. Conflicting
+IDs stay untouched, and you can explicitly include sibling disc folders.
 
 Odeion goes online only when you ask. Check for Updates asks GitHub for the latest
 release and Install downloads it. Odeion installs only releases signed with its own key.
@@ -129,22 +116,35 @@ connect or disconnect. Only confirming identification sends a fingerprint and th
 song's duration to AcoustID, which can associate the request with you. The audio and
 file path stay on your computer. Identification hasn't been verified against live hits.
 
+</details>
+
+## Build from source
+
+On macOS, install [Rust](https://rustup.rs), [just](https://github.com/casey/just)
+and [resvg](https://github.com/linebender/resvg) for the app icon. From the repository root, run
+
+```sh
+just run       # run from source
+just install   # build and install Odeion.app into ~/Applications
+```
+
 ## Inspiration
 
-Odeion started as a way to find songs for [Transcribe!](https://www.seventhstring.com),
-the tool I learned songs with for years, because finding a file in it is painful. It
-grew until it did everything I used Transcribe! for: loops, the waveform, slowing down,
-sections and markers. What it adds is the other recordings of a song in one place, an
-idea from [Moises](https://moises.ai), where backing tracks and stems sit next to the
-original.
+I used [Transcribe!](https://www.seventhstring.com) for years. Odeion began as a
+quicker way to find a song and open it there. Little by little I added the tools
+I used most, until I could learn a whole song inside the player.
 
-The player side looks back to Winamp, with its queue, playlists and the 10-band EQ.
-The look and the keyboard come from [Zed](https://zed.dev), and the collapsing sidebar
-from VS Code.
+[Moises](https://moises.ai) inspired the way the original, backing tracks and
+stems sit together. The queue, playlists and EQ owe a lot to Winamp, the
+keyboard controls to [Zed](https://zed.dev) and the folding sidebar to VS Code.
+
+The name comes from the [odeion](https://en.wikipedia.org/wiki/Odeon_(building)),
+a small concert hall in ancient Greece.
 
 ## Acknowledgements
 
-Odeion stands on these projects:
+<details>
+<summary>Libraries, algorithms, design and credits</summary>
 
 - [GPUI](https://www.gpui.rs), Zed's UI framework, through
   [gpui-pre](https://crates.io/crates/gpui-pre), its maintained snapshot on crates.io.
@@ -184,6 +184,8 @@ Odeion stands on these projects:
   [JetBrains Mono](https://www.jetbrains.com/lp/mono/) and
   [Space Grotesk](https://fonts.google.com/specimen/Space+Grotesk); the wordmark is set in
   [Poppins](https://fonts.google.com/specimen/Poppins).
+
+</details>
 
 ## Roadmap
 
