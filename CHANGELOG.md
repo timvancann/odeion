@@ -8,7 +8,8 @@ release's notes on GitHub.
 **New**
 
 - Find a song or album on MusicBrainz, compare editions and preview a front cover.
-  Choose which tags and missing IDs to save in each file. With AcoustID configured,
+  Edit suggestions beside your current tags, or expand individual tracks in an
+  album to choose which changes and IDs to save. With AcoustID configured,
   you can also try identifying a song by its sound.
 
 **Fixed**

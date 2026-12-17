@@ -5,6 +5,8 @@
 // to keys: Odeion's own key handling does ⌘, ⌘? ⌘H and ⌘Q, as before.
 gpui::actions!(odeion, [Version, CheckForUpdates, OpenSettings, ShowKeys, HideOdeion, QuitOdeion]);
 
+mod lookup;
+
 use crate::audio::Audio;
 use crate::beats::{self, Beats};
 use crate::empty;
@@ -553,6 +555,7 @@ pub struct Odeion {
     add_to: Option<AddTo>,
     /// The Edit info sheet, while it's open.
     info: Option<tags::Sheet>,
+    lookup_scroll: gpui::ScrollHandle,
     lookup: Option<crate::musicbrainz::Lookup>,
     saving_info: Option<SavingInfo>,
     /// The library's sort order, read from `settings.sort` (while it's typed in settings,
@@ -784,6 +787,7 @@ impl Odeion {
             playlist_sort: None,
             add_to: None,
             info: None,
+            lookup_scroll: gpui::ScrollHandle::new(),
             lookup: None,
             saving_info: None,
             order,
@@ -1629,7 +1633,10 @@ impl Odeion {
             changed = true;
         }
         changed |= self.saved_info();
-        changed |= self.lookup.as_mut().is_some_and(|l| l.poll());
+        if let Some(l) = &mut self.lookup && l.poll() {
+            self.lookup_scroll.scroll_to_item(l.at);
+            changed = true;
+        }
         if let Some(rx) = &self.tagging {
             let mut done = false;
             let mut tagged = Vec::new();
@@ -3158,7 +3165,12 @@ impl Odeion {
             if press.cmd && matches!(press.key, "s" | "enter") && lookup.final_page() {
                 self.save_lookup();
             } else {
-                lookup.key(press.key, typed);
+                if press.cmd && matches!(press.key, "s" | "enter") && lookup.reviewing() {
+                    lookup.click(crate::musicbrainz::Click::Review);
+                } else {
+                    lookup.key(press.key, typed);
+                }
+                self.lookup_scroll.scroll_to_item(lookup.at);
                 if lookup.close { self.lookup = None; }
             }
             return cx.notify();
@@ -7093,48 +7105,6 @@ impl Odeion {
 
     /// The Edit info sheet: a row per field, typed into in place, then the cover (an
     /// image picked or dropped on the sheet), and Save and Cancel.
-    fn render_lookup(&self, lookup: &crate::musicbrainz::Lookup, cx: &mut Context<Self>) -> impl IntoElement {
-        let t = t();
-        let rows = lookup.rows();
-        let count = rows.len();
-        let start = lookup.at / 8 * 8;
-        let entries = rows.into_iter().enumerate().skip(start).take(8).map(|(i, label)| {
-            div().id(("mb-row", i)).px_3().py_2().rounded_md().cursor_pointer()
-                .when(i == lookup.at, |d| d.bg(rgb(t.selection)))
-                .when(i != lookup.at, |d| d.hover(|d| d.bg(rgb(t.hover))))
-                .child(label)
-                .on_click(cx.listener(move |o, _, _, cx| {
-                    if let Some(l) = &mut o.lookup {
-                        l.activate(i);
-                        if l.close { o.lookup = None; }
-                    }
-                    cx.notify();
-                }))
-        }).collect::<Vec<_>>();
-        overlay("musicbrainz").child(
-            div().id("mb-panel").w(px(850.)).max_w_full().max_h_full().overflow_y_scroll()
-                .p_5().flex().flex_col().gap_1().rounded_lg().bg(rgb(t.surface)).text_color(rgb(t.text)).text_sm()
-                .child(div().flex().items_center().gap_2()
-                    .child(div().flex_1().text_base().child("MusicBrainz"))
-                    .child(self.button("mb-close", "x", "Return to Edit info", &[], false, cx, |o, _, _| o.lookup = None)))
-                .child(div().flex().gap_3().items_center().flex_none()
-                    .child(div().flex_1().child(lookup.heading()))
-                    .children(lookup.image().map(|im| img(im).size(px(86.)).object_fit(gpui::ObjectFit::Contain))))
-                .child(div().text_color(rgb(t.accent_text)).child(lookup.message.clone()))
-                .children(entries)
-                .child(div().pt_2().flex().items_center().gap_2().flex_none()
-                    .child(self.choice("mb-back", "Back", "Esc", t.text, cx, |o| {
-                        if let Some(l) = &mut o.lookup { l.back(); if l.close { o.lookup = None; } }
-                    }))
-                    .child(div().flex_1().text_xs().text_color(rgb(t.text_dim)).child("↑ ↓ move   Enter select   Type to replace a value"))
-                    .when(count > 8, |d| d
-                        .child(self.choice("mb-prev", "Previous", "", t.text, cx, |o| if let Some(l) = &mut o.lookup { l.key("pageup", None) }))
-                        .child(format!("{} / {}", start / 8 + 1, count.div_ceil(8)))
-                        .child(self.choice("mb-next", "Next", "", t.text, cx, |o| if let Some(l) = &mut o.lookup { l.key("pagedown", None) })))
-                    .when(lookup.final_page(), |d| d.child(self.choice("mb-save", "Save", "⌘S", t.accent_text, cx, |o| o.save_lookup()))))
-        )
-    }
-
     fn render_info_sheet(&self, sheet: &tags::Sheet, cx: &mut Context<Self>) -> impl IntoElement {
         let t = t();
         let tracks: Vec<Track> = sheet.songs.iter().filter_map(|s| self.track_at(s)).collect();

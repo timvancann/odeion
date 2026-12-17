@@ -3,10 +3,12 @@
 mod acoustid;
 mod api;
 mod proposal;
+mod sheet;
 use crate::tags;
 use api::Query;
 use proposal::*;
 use serde_json::Value;
+pub use sheet::{Click, Line};
 use std::{
     path::PathBuf,
     sync::{
@@ -48,6 +50,8 @@ enum Action {
     Input(usize),
     Include(usize),
     Toggle(usize),
+    Expand(usize),
+    Details,
     Use(usize, String),
     Assign(Option<usize>),
     Pick,
@@ -60,7 +64,6 @@ enum Action {
     Audio,
     Identify,
     Disconnect,
-    Confirm,
     Back,
     None,
 }
@@ -96,6 +99,10 @@ pub struct Lookup {
     job: Option<Job>,
     art: Option<Art>,
     editing: Option<(usize, String)>,
+    expanded: bool,
+    details: bool,
+    comparing: bool,
+    saved: std::collections::HashMap<Uuid, (Vec<Remote>, Vec<Patch>)>,
     pub at: usize,
     pub message: String,
     pub close: bool,
@@ -168,6 +175,10 @@ impl Lookup {
             job: None,
             art: None,
             editing: None,
+            expanded: false,
+            details: false,
+            comparing: false,
+            saved: Default::default(),
             at: 0,
             message: String::new(),
             close: false,
@@ -226,6 +237,13 @@ impl Lookup {
         if self.job.take().is_some() && !self.files.is_empty() {
             return;
         }
+        if self.comparing && self.reviewing() {
+            self.comparing = false;
+            return;
+        }
+        if self.reviewing() {
+            self.remember()
+        }
         if let Some((p, i)) = self.history.pop() {
             self.page = p;
             self.at = i
@@ -250,6 +268,7 @@ impl Lookup {
             }
             Reply::Added(i, files) => {
                 self.discs.remove(i);
+                self.saved.clear();
                 self.files.extend(files);
                 self.patches.resize(self.files.len(), Patch::default());
                 self.at = 0;
@@ -265,26 +284,49 @@ impl Lookup {
                     self.tracks.clear();
                     self.patches.fill(Patch::default());
                     self.source = "Artwork only".into();
-                    self.push(Page::Review)
+                    self.expanded = true;
+                    self.push(Page::Review);
+                    self.focus_file()
                 }
                 self.message = "Preview loaded. Select cover for each file.".into()
             }
             Reply::Data(Query::Release(_), _, v) => {
                 let tracks = edition(&v)?;
-                self.patches = assign(&self.files, &tracks)
-                    .into_iter()
-                    .enumerate()
-                    .map(|(i, j)| {
-                        j.map(|j| Patch::new(&self.files[i], j, &tracks[j], &self.draft, true)).unwrap_or_default()
-                    })
-                    .collect();
+                let switching = self.reviewing();
+                if switching {
+                    self.remember()
+                }
+                let id = tracks[0].ids.release.unwrap().0;
+                self.patches = self
+                    .saved
+                    .remove(&id)
+                    .filter(|(previous, _)| previous == &tracks)
+                    .map(|(_, patches)| patches)
+                    .unwrap_or_else(|| {
+                        assign(&self.files, &tracks)
+                            .into_iter()
+                            .enumerate()
+                            .map(|(i, j)| {
+                                j.map(|j| Patch::new(&self.files[i], j, &tracks[j], &self.draft, true))
+                                    .unwrap_or_default()
+                            })
+                            .collect()
+                    });
                 self.source = summary(&v);
                 if self.files.iter().any(|l| !tracks.iter().any(|r| l.compatible(r))) {
                     self.message = "Some files have conflicting IDs. They remain unmatched.".into()
                 }
+                if switching && self.art.is_some() {
+                    self.message.push_str(" Preview the cover for this edition before adding it.");
+                }
                 self.tracks = tracks;
                 self.art = None;
-                self.push(Page::Review)
+                if !switching {
+                    self.push(Page::Review);
+                    self.expanded = false;
+                    self.comparing = false
+                }
+                self.focus_file();
             }
             Reply::Data(Query::Recording(_), _, v) => {
                 Remote::recording(&v)?;
@@ -347,6 +389,7 @@ impl Lookup {
                 self.changes().map_or(0, |c| c.len()),
                 self.files.len()
             ),
+            Page::Results(_, items, _) => format!("{scope} · {} results", items.len()),
             Page::Recording(v) => summary(v),
             _ => format!("{scope} · Select a result to inspect it"),
         }
@@ -357,6 +400,7 @@ impl Lookup {
     pub fn final_page(&self) -> bool {
         matches!(self.page, Page::Confirm)
     }
+    #[cfg(test)]
     pub fn rows(&self) -> Vec<String> {
         self.actions().into_iter().map(|(s, _)| s).collect()
     }
@@ -369,7 +413,6 @@ impl Lookup {
         }
         let f = &self.files[self.file];
         let p = &self.patches[self.file];
-        let mark = |on| if on { "☑" } else { "☐" };
         let query = |q| Action::Query(q, 0);
         match &self.page {
             Page::Search => {
@@ -443,10 +486,17 @@ impl Lookup {
                 add("Browse editions containing this recording".into(), query(api::Query::Browse("recording", id)))
             }
             Page::Review => {
-                add("Review all changes before saving…".into(), Confirm);
-                if self.files.len() > 1 {
-                    add("Previous file".into(), File((self.file + self.files.len() - 1) % self.files.len()));
-                    add("Next file".into(), File((self.file + 1) % self.files.len()))
+                let album = self.files.len() > 1;
+                if album {
+                    for i in 0..self.files.len() {
+                        add(self.files[i].name(), Expand(i));
+                        if self.expanded && i == self.file {
+                            break;
+                        }
+                    }
+                    if !self.expanded {
+                        return rows;
+                    }
                 }
                 if !f.problem.is_empty() {
                     add(f.problem.clone(), None)
@@ -456,80 +506,40 @@ impl Lookup {
                         .row
                         .map(|j| self.tracks[j].label())
                         .unwrap_or_else(|| "Unmatched · choose a track or skip".into());
-                    add(format!("{label}   ›"), Pick);
+                    add(label, Pick);
                 }
                 if let Some(j) = p.row {
                     let r = &self.tracks[j];
-                    let evidence = if f.ids.track.is_some() {
-                        "Release track ID"
-                    } else if f.ids.recording.is_some() {
-                        "Recording ID"
-                    } else if f.plausible(r) {
-                        "Title, artist and duration"
-                    } else {
-                        "Manual selection"
-                    };
-                    add(
-                        format!(
-                            "{evidence} · local {} — {} · disc {} track {} · {:.1}s",
-                            visible(&f.shown[0]),
-                            visible(&f.shown[1]),
-                            visible(&f.shown[4]),
-                            visible(&f.shown[3]),
-                            f.ms as f64 / 1000.
-                        ),
-                        None,
-                    );
                     for i in 0..6 {
-                        let extra = if f.secondary[i] {
-                            " · secondary tag differs"
-                        } else if i == 5 && f.embedded[i].len() > 4 {
-                            " · replaces full date"
-                        } else {
-                            ""
-                        };
-                        add(
-                            format!(
-                                "{} {}    {} → {}{extra}",
-                                mark(p.selected[i]),
-                                LABELS[i],
-                                visible(&f.embedded[i]),
-                                visible(&p.values[i])
-                            ),
-                            Toggle(i),
-                        );
+                        add(LABELS[i].into(), Toggle(i));
                         if let Some(d) = &self.draft[i] {
                             add(format!("Use manual {} · {}", LABELS[i], visible(d)), Use(i, d.clone()))
                         }
                     }
                     if f.ids.all().iter().zip(r.ids.all()).any(|(old, new)| old.is_none() && new.is_some()) {
-                        add(format!("{} Save missing MusicBrainz IDs", mark(p.ids)), Ids);
+                        add("Add missing MusicBrainz IDs".into(), Ids);
                     }
-                    for (name, id) in ["Recording", "Release track", "Release", "Release group"].iter().zip(r.ids.all())
-                    {
-                        if let Some(id) = id {
-                            add(format!("{name} · {id}"), None)
+                    add(if self.details { "Hide identifiers" } else { "Show identifiers" }.into(), Details);
+                    if self.details {
+                        for (name, id) in
+                            ["Recording", "Release track", "Release", "Release group"].iter().zip(r.ids.all())
+                        {
+                            if let Some(id) = id {
+                                add(format!("{name} · {id}"), None)
+                            }
                         }
                     }
                 }
                 if let Some(r) = self.tracks.first() {
                     if let Some(id) = r.ids.release {
-                        add("Get approved release front cover".into(), Cover(id.0, false))
+                        add("Preview front cover".into(), Cover(id.0, false))
                     }
                     if let Some(id) = r.ids.group {
-                        add("Try another edition’s front cover from this release group".into(), Cover(id.0, true))
+                        add("Preview cover from another edition".into(), Cover(id.0, true))
                     }
                 }
                 if let Some(a) = &self.art {
-                    add(
-                        format!(
-                            "{} Cover · {} · {}",
-                            mark(p.cover),
-                            if f.art.is_empty() { "add front" } else { &f.art },
-                            a.source
-                        ),
-                        Art,
-                    )
+                    add(format!("Cover · {} · {}", if f.art.is_empty() { "add front" } else { &f.art }, a.source), Art)
                 }
                 if self.manual_cover {
                     add("Manual cover pending · Back to Edit info to save it".into(), None)
@@ -542,15 +552,12 @@ impl Lookup {
                         && !p.values[i].is_empty()
                         && p.row.is_none()
                     {
-                        add(format!("☑ Include {} from {from} · {}", LABELS[i], f.shown[i]), Toggle(i))
+                        add(format!("Include {} from {from} · {}", LABELS[i], f.shown[i]), Toggle(i))
                     }
                 }
                 let losses = p.losses(f);
                 if !losses.is_empty() {
-                    add(
-                        format!("{} Allow these to disappear from the library display · {losses}", mark(p.acknowledge)),
-                        Loss,
-                    );
+                    add(format!("Allow these to disappear from the library display · {losses}"), Loss);
                     for i in 0..6 {
                         if !p.selected[i]
                             && (f.secondary_only || (i > 0 && f.embedded[i].is_empty()))
@@ -561,6 +568,11 @@ impl Lookup {
                                 Use(i, f.shown[i].clone()),
                             )
                         }
+                    }
+                }
+                if album {
+                    for i in self.file + 1..self.files.len() {
+                        add(self.files[i].name(), Expand(i))
                     }
                 }
             }
@@ -593,6 +605,10 @@ impl Lookup {
             }
             Page::Confirm => {
                 for (i, (l, patch)) in self.files.iter().zip(&self.patches).enumerate() {
+                    if patch.skipped {
+                        add(format!("{} · Skipped", l.name()), File(i));
+                        continue;
+                    }
                     let mut fields = vec![];
                     for k in 0..6 {
                         if patch.selected[k] && (l.secondary_only || patch.values[k] != l.embedded[k]) {
@@ -650,6 +666,9 @@ impl Lookup {
         self.at = at;
         self.message.clear();
         let f = self.files.get(self.file);
+        if matches!(a, Action::Toggle(_) | Action::Use(..) | Action::Ids | Action::Art) {
+            self.patches[self.file].skipped = false;
+        }
         match a {
             Action::Back => self.back(),
             Action::None => {}
@@ -679,12 +698,23 @@ impl Lookup {
                 let roots = self.roots.clone();
                 self.run(move |stop| read_selection(paths, &roots, stop).map(|files| Reply::Added(i, files)))
             }
+            Action::Expand(i) => {
+                self.expanded = self.file != i || !self.expanded;
+                self.file = i;
+                self.details = false;
+                self.focus_file();
+            }
+            Action::Details => self.details = !self.details,
             Action::File(i) => {
                 if self.final_page() {
                     self.back()
                 }
                 self.file = i;
                 self.at = 0;
+                if self.reviewing() {
+                    self.expanded = true;
+                    self.focus_file()
+                }
                 if matches!(self.page, Page::Search) {
                     let l = &self.files[i];
                     self.terms = [l.shown[0].clone(), l.shown[1].clone(), l.shown[2].clone()]
@@ -694,6 +724,7 @@ impl Lookup {
                 let Page::Recording(v) = &self.page else { return };
                 let r = Remote::recording(v).unwrap();
                 self.source = summary(v);
+                self.expanded = true;
                 self.patches.fill(Patch::default());
                 let l = f.unwrap();
                 if l.compatible(&r) {
@@ -703,7 +734,8 @@ impl Lookup {
                 }
                 self.tracks = vec![r];
                 self.art = None;
-                self.push(Page::Review)
+                self.push(Page::Review);
+                self.focus_file()
             }
             Action::Pick => self.push(Page::Pick),
             Action::Assign(row) => {
@@ -749,10 +781,6 @@ impl Lookup {
                 self.run(move |stop| acoustid::identify(&l, stop).map(Reply::Hits))
             }
             Action::Disconnect => self.run(|_| acoustid::change(None).map(Reply::Notice)),
-            Action::Confirm => match self.changes() {
-                Ok(_) => self.push(Page::Confirm),
-                Err(e) => self.message = e,
-            },
         }
         if self.job.is_none() {
             self.at = self.at.min(self.actions().len().saturating_sub(1))
@@ -760,6 +788,7 @@ impl Lookup {
     }
     fn set(&mut self, i: usize, value: String) {
         let p = &mut self.patches[self.file];
+        p.skipped = false;
         p.values[i] = value.trim().to_owned();
         p.selected[i] = !p.values[i].is_empty();
         p.acknowledge = false
@@ -781,6 +810,19 @@ impl Lookup {
         }
         if self.job.is_some() {
             return;
+        }
+        if self.editing.is_none() && self.reviewing() {
+            match key {
+                "space" => return self.click(Click::Check(self.at)),
+                "left" | "right" if self.editions().len() > 1 => {
+                    let choices = self.editions();
+                    let at = choices.iter().position(|e| e.2).unwrap_or(0);
+                    let next = if key == "left" { at.saturating_sub(1) } else { (at + 1).min(choices.len() - 1) };
+                    return self.click(Click::Edition(next));
+                }
+                "enter" => return self.click(Click::Open(self.at)),
+                _ => {}
+            }
         }
         if key == "enter" {
             return self.activate(self.at);
@@ -816,6 +858,9 @@ impl Lookup {
     pub fn changes(&self) -> Result<Vec<Change>, String> {
         let mut out = vec![];
         for (f, p) in self.files.iter().zip(&self.patches) {
+            if p.skipped {
+                continue;
+            }
             let edit = p.edit(f, &self.tracks)?;
             if edit != tags::Edit::default() || p.cover {
                 if !f.problem.is_empty() {

@@ -163,3 +163,75 @@ fn disc_folders_must_be_siblings() {
         assert!(!sibling_disc(a, Path::new(b)));
     }
 }
+
+fn review(album: bool) -> (tempfile::TempDir, Lookup) {
+    let (dir, f) = fixture();
+    let track = Track::from_path(dir.path(), &f.path, 0, 0);
+    let sheet = tags::Sheet::new(&[&track]).unwrap();
+    let mut l = Lookup::new(&sheet, vec![dir.path().to_owned()]);
+    l.job = None;
+    let mut files = vec![f.clone()];
+    if album {
+        let mut second = f;
+        second.path.set_file_name("02 Unknown.wav");
+        second.shown[0] = "Unknown".into();
+        files.push(second);
+    }
+    l.receive(Reply::Files(files)).unwrap();
+    let mut other = release();
+    other["id"] = json!(id(7));
+    l.receive(Reply::Data(Query::Search(false, "album".into()), 0, json!({"count":2,"releases":[release(),other]})))
+        .unwrap();
+    l.receive(Reply::Data(Query::Release(ReleaseId(Uuid::from_u128(1))), 0, release())).unwrap();
+    (dir, l)
+}
+
+#[test]
+fn edit_inline_cancel_and_compare_without_losing_the_draft() {
+    let (_dir, mut l) = review(false);
+    let i = l.lines().iter().position(|row| matches!(row, Line::Field { name: "Title", .. })).unwrap();
+    l.click(Click::Open(i));
+    l.key("x", Some("x".into()));
+    l.key("escape", None);
+    assert_eq!(l.patches[0].values[0], "Rainbow in the Dark");
+    l.key("x", Some("My version".into()));
+    l.key("enter", None);
+    assert_eq!(l.changes().unwrap()[0].edit.title.as_deref(), Some("My version"));
+    l.key("space", None);
+    assert!(!l.patches[0].selected[0]);
+    l.key("space", None);
+    l.click(Click::Compare);
+    assert!(l.comparing());
+    assert_eq!(l.editions().len(), 2);
+    let mut other = release();
+    other["id"] = json!(id(7));
+    l.receive(Reply::Data(Query::Release(ReleaseId(Uuid::from_u128(7))), 0, other)).unwrap();
+    assert_eq!(l.patches[0].values[0], "Rainbow in the Dark");
+    l.receive(Reply::Data(Query::Release(ReleaseId(Uuid::from_u128(1))), 0, release())).unwrap();
+    assert_eq!(l.changes().unwrap()[0].edit.title.as_deref(), Some("My version"));
+    l.back();
+    assert!(l.reviewing());
+    l.click(Click::Review);
+    assert!(l.final_page());
+}
+
+#[test]
+fn album_expands_one_file_and_skips_without_forgetting() {
+    let (_dir, mut l) = review(true);
+    assert_eq!(l.lines().len(), 2);
+    assert!(matches!(l.lines()[1], Line::Song { matched: false, included: false, .. }));
+    l.click(Click::Open(0));
+    assert!(l.lines().iter().any(|r| matches!(r, Line::Field { .. })));
+    l.click(Click::Check(0));
+    assert!(l.changes().is_err());
+    l.click(Click::Check(0));
+    assert_eq!(l.changes().unwrap().len(), 1);
+    l.click(Click::Open(l.lines().len() - 1));
+    assert_eq!(l.at, 1);
+    assert_eq!(l.file, 1);
+    assert!(!l.lines().iter().any(|r| matches!(r, Line::Field { .. })));
+    l.click(Click::Review);
+    assert!(l.final_page());
+    l.click(Click::Open(0));
+    assert!(matches!(l.lines()[0], Line::Song { open: true, .. }));
+}

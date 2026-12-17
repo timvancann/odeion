@@ -16,7 +16,7 @@ macro_rules! identity{
         pub struct $name(pub Uuid);)*}
 }
 identity!(RecordingId, ReleaseTrackId, ReleaseId, ReleaseGroupId, AcoustId);
-#[derive(Default, Clone, Copy, Debug)]
+#[derive(Default, Clone, Copy, Debug, PartialEq)]
 pub struct Ids {
     pub recording: Option<RecordingId>,
     pub track: Option<ReleaseTrackId>,
@@ -147,7 +147,7 @@ pub fn credit(v: &Value) -> String {
 fn positive(v: &Value) -> String {
     number(v.as_u64().and_then(|n| n.try_into().ok()))
 }
-#[derive(Default, Clone)]
+#[derive(Default, Clone, PartialEq)]
 pub struct Remote {
     pub fields: Fields,
     pub ids: Ids,
@@ -280,6 +280,7 @@ pub fn assign(files: &[Local], tracks: &[Remote]) -> Vec<Option<usize>> {
 
 #[derive(Clone, Default)]
 pub struct Patch {
+    pub skipped: bool,
     pub row: Option<usize>,
     pub values: Fields,
     pub selected: [bool; 6],

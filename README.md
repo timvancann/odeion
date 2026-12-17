@@ -40,8 +40,9 @@ came to play it.</sub></p>
   right-click menu (`⌘I`), or a whole album's at once. It's saved into the files, so
   other players see it too.
 - Find a song or album on [MusicBrainz](https://musicbrainz.org) from its menu or
-  Edit info. Choose a recording or a specific edition, compare the tags in each file,
-  and select the changes to save. You can add missing MusicBrainz IDs and preview
+  Edit info. Compare editions alongside the tags in your file and edit the suggestions
+  before saving. For an album, expand any song to see its changes or skip it entirely.
+  You can add missing MusicBrainz IDs and preview
   a front cover from the [Cover Art Archive](https://coverartarchive.org/).
   Conflicting IDs stay untouched. You can include sibling disc folders explicitly.
 - Sort the library your way by dragging its fields into order: each artist's newest
