@@ -40,7 +40,7 @@ macro_rules! icons {
 icons!(
     "panel-left", "guitar", "arrow-up-to-line", "arrow-down-wide-narrow", "list-plus", "columns-3", "list-tree", "sliders-vertical", "chevron-left", "chevron-right", "list-music", "pencil", "trash-2", "audio-lines",
     "play", "pause", "play-solid", "pause-solid", "repeat", "flag", "music", "search", "star", "folder", "x", "plus",
-    "palette", "check", "skip-back", "skip-forward", "shuffle", "keyboard", "gauge", "audio-waveform", "settings-2",
+    "palette", "check", "skip-back", "skip-forward", "shuffle", "mouse", "keyboard", "gauge", "audio-waveform", "settings-2",
     "zoom-in", "zoom-out", "layers", "layers-plus", "volume-2", "volume-x", "headphones",
     "bookmark-plus", "bookmark-minus", "loop-start", "loop-end", "widen-start", "narrow-start",
     "narrow-end", "widen-end", "slide-back", "slide-on", "loop-play", "loop-clear", "beats",

@@ -6,6 +6,7 @@ mod beats;
 mod empty;
 mod eq;
 mod export;
+mod guide;
 mod keys;
 mod library;
 mod menu;

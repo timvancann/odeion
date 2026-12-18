@@ -22,14 +22,17 @@
   <a href="LICENSE">Free for noncommercial use</a>
 </p>
 
-![Practice in dark mode. The solo from 2:00 to 2:24 is looping at 85% speed, with lead guitar muted and four other stems audible.](docs/readme/practice.png)
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/readme/demo.png">
+  <img src="docs/readme/demo.gif" alt="Open High Water in Practice, drop in five stem files and select stems. Drag across the waveform, save the loop as Solo, then play it at 85% with the lead guitar muted.">
+</picture>
 
-*Screenshots show Odeion 0.12.0 with a demo library.*
+*Recorded in Odeion 0.12.0 with a demo library. [View a still frame](docs/readme/demo.png).*
 
 ## Learn a solo, a few bars at a time
 
-The solo in *High Water* runs from 2:00 to 2:24. In the screenshot above,
-it's looping at 85% speed with the lead guitar muted so you can play the part.
+The demo starts with no sections. Drag from 2:00 to 2:06 in *High Water* and
+save the loop as *Solo*. Slow it to 85% and mute the lead guitar to play along.
 
 With one hand on the guitar, you can do the rest with the mouse. Play stays
 centred between Restart and Loop, even when you switch recordings.
@@ -46,7 +49,22 @@ centred between Restart and Loop, even when you switch recordings.
    By default it starts at 70%, adds five percentage points every two repeats
    and holds at 100%. You can change all four settings.
 
-Save the loop as a named section and it's in the sidebar for tomorrow.
+## Loop between any two pins
+
+In Practice, click **Mark start** as you listen. Each click drops a pin above
+the waveform, labelled A, B, C and so on. You can rename pins from their menu.
+
+**Double-click a pin** to loop to the next one. The last pin loops to the end
+of the song.
+
+To loop from **C to G**, use the pins above the waveform or in the sidebar.
+
+1. Right-click **C** and choose **Start loop here (A)**.
+2. Right-click **G** and choose **Loop from A to here (B)**.
+
+Playback starts at C, passes D, E and F, and jumps back to C when it reaches G.
+The menu uses A and B for the loop edges, whichever pins you choose.
+
 Each recording keeps its own sections, loop and marker. You can also export a
 pass as MP3 or Ogg, as recorded or with your practice speed, pitch and stem mix.
 
@@ -75,7 +93,8 @@ in Settings to keep them out of your main library.
 
 You can sort by several fields, use a ten-band EQ and control playback with
 media keys. Choose light or dark, blue or gold, and Mac or Vim keyboard controls.
-The keyboard button shows the shortcuts for the view you're in.
+Click the keyboard button for shortcuts or open the **Mouse guide** beside them.
+It works offline. Search for *pins* to see how to loop between two sections.
 
 ## Check the fretboard while the song plays
 

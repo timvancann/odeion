@@ -101,6 +101,8 @@ pub enum Action {
     Grid,
     /// Save the loop as a named region (or rename the region it is).
     SaveRegion,
+    MarkSection,
+    LoopToEnd,
     /// The next (true) or previous region, as the loop.
     Region(bool),
     /// The section in play as the loop; from a section's menu, that section. No key.
@@ -323,6 +325,15 @@ fn outside(p: Press) -> Option<Action> {
         ("`", false) => Action::QueueFocus,
         _ => return None,
     })
+}
+
+/// A held Enter that opened the popup from a menu must never confirm it.
+pub fn section_delete(p: Press, held: bool) -> Option<bool> {
+    match p.key {
+        "escape" => Some(false),
+        "enter" if !held && !p.cmd && !p.ctrl && !p.alt && !p.shift => Some(true),
+        _ => None,
+    }
 }
 
 /// The start, the marker and playing from it: practice keys, which Vim's library has too.
@@ -554,10 +565,11 @@ fn practice(p: Press) -> Option<Action> {
         ("\\", _) => LoopSwitch,
         ("|", _) | ("backspace", _) => LoopClear,
         ("r", false) => SaveRegion,
+        ("s", false) => MarkSection,
         ("n", false) => Region(true),
         ("n", true) => Region(false),
         ("g", false) => Grid,
-        ("s", false) => Slow,
+        ("s", true) => Slow,
         ("t", false) => Trainer,
         ("t", true) => TrainerSettings,
         (",", _) => Speed(false),
@@ -822,7 +834,8 @@ pub const SHEET: &[Group] = &[
             ("a b", "", "", "loop starts or ends here"),
             ("\\ ⌥⌘L", "", "l", "loop on or off, keeping its edges"),
             ("| ⌫", "", "", "clear the loop"),
-            ("r", "", "", "save it as a section, or rename its section"),
+            ("s", "", "", "drop a lettered section start"),
+            ("r", "", "", "save the loop, or name a start without a loop"),
             ("n N", "", "", "jump to the next or previous section"),
             ("", "dd", "", "delete the section in play"),
         ],
@@ -840,7 +853,7 @@ pub const SHEET: &[Group] = &[
             (", .", "", "", "slower or faster by 5%, 25 to 110%, pitch kept"),
             ("", "k j", "↑ ↓", "pitch up or down a semitone, speed kept"),
             ("", "K J", "⇧↑ ⇧↓", "pitch up or down 5 cents"),
-            ("s", "", "", "full speed, again back to the slowed one"),
+            ("S", "", "", "full speed, again back to the slowed one"),
             ("t", "", "", "speed trainer: the loop speeds up as it repeats"),
             ("T", "", "", "the trainer's settings"),
             ("- =", "", "", "zoom out or in"),
@@ -1024,6 +1037,16 @@ mod tests {
     }
 
     #[test]
+    fn deleting_a_section_requires_a_fresh_enter() {
+        let enter = press_key("enter");
+        assert_eq!(section_delete(enter, false), Some(true));
+        assert_eq!(section_delete(enter, true), None);
+        assert_eq!(section_delete(Press { cmd: true, ..enter }, false), None);
+        assert_eq!(section_delete(press_key("escape"), false), Some(false));
+        assert_eq!(section_delete(press_key("space"), false), None);
+    }
+
+    #[test]
     fn practice_keys_work_with_either_keyboard() {
         for keyboard in BOTH {
             assert_eq!(resolve("a", Practice, keyboard), Some(Action::LoopStart));
@@ -1033,7 +1056,8 @@ mod tests {
             assert_eq!(resolve("⌫", Practice, keyboard), Some(Action::LoopClear));
             assert_eq!(resolve("⌥⌘L", Practice, keyboard), Some(Action::LoopSwitch));
             assert_eq!(resolve("g", Practice, keyboard), Some(Action::Grid));
-            assert_eq!(resolve("s", Practice, keyboard), Some(Action::Slow));
+            assert_eq!(resolve("s", Practice, keyboard), Some(Action::MarkSection));
+            assert_eq!(resolve("S", Practice, keyboard), Some(Action::Slow));
             assert_eq!(resolve("m", Practice, keyboard), Some(Action::Marker));
             assert_eq!(resolve("0", Practice, keyboard), Some(Action::ToStart));
             assert_eq!(resolve("⌥←", Practice, keyboard), Some(Action::ToStart));
@@ -1060,7 +1084,7 @@ mod tests {
         assert_eq!(resolve("a", Library, Vim), Some(Action::Album));
         assert_eq!(resolve("a", Practice, Vim), Some(Action::LoopStart));
         assert_eq!(resolve("s", Library, Vim), Some(Action::Shuffle));
-        assert_eq!(resolve("s", Practice, Vim), Some(Action::Slow));
+        assert_eq!(resolve("s", Practice, Vim), Some(Action::MarkSection));
         assert_eq!(resolve("Esc", Library, Mac), Some(Action::Clear));
         assert_eq!(resolve("Esc", Search, Mac), Some(Action::Search));
         assert_eq!(resolve("Esc", Practice, Mac), Some(Action::Practice));

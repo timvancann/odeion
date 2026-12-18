@@ -1,6 +1,6 @@
 //! How the song plays: its speed, in whole percent of the recorded speed, and its
 //! pitch, in cents, each apart from the other. A song remembers its speed even while it
-//! plays at full speed, so `s` goes back and forth between the two; `s` leaves the
+//! plays at full speed, so `S` goes back and forth between the two; `S` leaves the
 //! pitch alone (Tim, 2026-11-10: it took the pitch along). `,` `.` step the
 //! speed by 5%, the slider (and the trainer) set any whole percent from 25 to 110;
 //! `k j` move the pitch a semitone and `K J` 5 cents, up to an octave either way.
@@ -51,13 +51,13 @@ impl Speed {
         self.cents
     }
 
-    /// `s`: full speed, and again back to the kept speed. The pitch stays.
+    /// `S`: full speed, and again back to the kept speed. The pitch stays.
     pub fn toggle(&mut self) {
         self.on = !self.on && self.percent != 100;
     }
 
     /// Plays at `percent` (clamped to 25 to 110). Full speed switches off, keeping what
-    /// it came from for `s`.
+    /// it came from for `S`.
     pub fn set(&mut self, percent: u16) {
         match percent.clamp(SLOWEST, FASTEST) {
             100 => self.on = false,
@@ -169,7 +169,7 @@ mod tests {
 
     #[test]
     fn s_switches_the_speed_and_leaves_the_pitch_alone() {
-        // `s` used to put the pitch back too (Tim, 2026-11-10: it shouldn't).
+        // `S` used to put the pitch back too (Tim, 2026-11-10: it shouldn't).
         let mut s = Speed::default();
         s.set(80);
         s.shift(-200);
@@ -177,7 +177,7 @@ mod tests {
         assert_eq!((s.now(), s.pitch(), s.factor()), (100, -200, 1.0));
         s.toggle();
         assert_eq!((s.now(), s.pitch()), (80, -200));
-        // A pitch shift alone: `s` slows to the first slowed speed and keeps the pitch.
+        // A pitch shift alone: `S` slows to the first slowed speed and keeps the pitch.
         let mut s = Speed::default();
         s.shift(300);
         s.toggle();

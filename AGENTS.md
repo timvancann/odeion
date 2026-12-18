@@ -92,6 +92,8 @@ and draws:
 - `queue.rs`: the queue, songs to play next (`q` to the end, `Q` to the top, each song
   once), kept in `session.json`.
 - `keys.rs`: the keymap per mode and the ⌘? sheet, see Keyboard.
+- `guide.rs`: the Mouse guide in ⌘? and its search. Keep related steps in one
+  topic so finding one step shows the whole example.
 - `menu.rs`: the right-click menus: their entries and moving through them by key.
 - `eq.rs`: the global EQ (ten Winamp bands and a preamp, ±12 dB), its presets
   (built in and saved, in `settings.json`) and the peaking filters' maths. It plays
@@ -399,8 +401,8 @@ add a key to both or they fail.
   Kept on leaving a song, switching recording or speed, every 5 s of playing, ⌘Q and
   closing the window.
 - **Speed**, per song, in whole percent from 25 to 110: `,` `.` in practice step 5%
-  (onto the 5% grid), `s` goes to full speed and again back to the kept speed. The
-  shared player has − value + (a click on the value is `s`), the practice toolbar a
+  (onto the 5% grid), `S` goes to full speed and again back to the kept speed. The
+  shared player has − value + (a click on the value is `S`), the practice toolbar a
   slider for any percent (the only way to 1% steps, by Tim's choice), and a right-click
   on either, or the card's chevron, gives presets 50 to 110% and the trainer's settings. Pitch is kept: Signalsmith
   Stretch at its full preset (Tim compared it with SoundTouch, "night and day"; the
@@ -415,7 +417,7 @@ add a key to both or they fail.
   ⇧↑ ⇧↓ (Vim `K J`), up to an
   octave either way, through the same stretcher (`set_transpose_factor_semitones`). The
   practice toolbar has − value + by semitones; the wheel over it moves 5 cents and a
-  right-click gives cents and "as recorded". `s` and the percentage switch only the speed
+  right-click gives cents and "as recorded". `S` and the percentage switch only the speed
   and leave the pitch alone (Tim, 2026-11-10; they used to put both back); the pitch
   goes back by hand. A pitch change doesn't stop the trainer. It reports what it holds back (~0.1 s) so the playhead
   shows what's heard, and a soft limiter keeps its rare peaks (up to 1.8) under full
@@ -432,7 +434,10 @@ add a key to both or they fail.
   doesn't).
   Off, everything is as before; songs without a steady beat should stay off.
 - **Sections and the loop are separate things** (Tim, 2026-10-05: they were too tied
-  together). A section is a named, saved stretch of the song; the loop is the one
+  together). A section is a named start or a saved stretch. In Practice `s` drops
+  a lettered pin immediately, `r` with no loop names a start. Only saved stretches
+  draw as bars. A pin loops to the next pin or song end on double-click. The
+  section menu lets you choose A and B at any two starts. The loop is the one
   unnamed stretch that repeats. A click on a section (in either lane or the list), `n`
   `N` and the big previous and next buttons jump to its start, the view held on the
   section, centred and about two thirds of it, until the playhead leaves it, then
@@ -453,7 +458,7 @@ add a key to both or they fail.
   the loop is exactly a section it renames that one). Vim's `dd` deletes the section in play:
   the loop's, else the shortest one around the playhead, which is also the one lit.
   The Mac keys have no key for it (Tim's choice): the delete button and the section
-  menu's Delete, which ask "for good" beside the lane first; `dd` is two presses already.
+  menu's Delete, which open a centred confirmation popup (Enter deletes, Esc cancels); `dd` is two presses already.
 - **The marker**: `m` drops it at the playhead (on a beat with the grid), `m` again
   clears it from anywhere, and it drags like a loop edge (snapping, ⌥ freely; on a loop
   edge, grab it by its flag at the strip's top). Dropping it plays nothing. `o` plays from the marker, or from the loop start without one. One

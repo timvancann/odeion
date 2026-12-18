@@ -103,6 +103,7 @@ impl Menu {
                 ("Loop starts here", Action::LoopStart),
                 ("Loop ends here", Action::LoopEnd),
                 ("Marker here", Action::Marker),
+                ("Mark section start here", Action::MarkSection),
             ],
         )
         .then(looped.into_iter().filter(|_| in_loop))
@@ -278,6 +279,9 @@ impl Menu {
             Target::Section(i),
             vec![
                 ("Loop it", Action::LoopRegion),
+                ("Start loop here (A)", Action::LoopStart),
+                ("Loop from A to here (B)", Action::LoopEnd),
+                ("Loop from here to song end", Action::LoopToEnd),
                 ("Export…", Action::Export),
                 ("Rename", Action::SaveRegion),
                 ("Delete", Action::RemoveRegion),
@@ -411,7 +415,9 @@ mod tests {
         menu.key("j");
         menu.key("down");
         menu.key("j");
-        assert_eq!(menu.row, 2);
+        assert_eq!(menu.row, 3);
+        assert_eq!(menu.key("enter"), Some(Outcome::Choose(Action::MarkSection)));
+        menu.key("up");
         assert_eq!(menu.key("enter"), Some(Outcome::Choose(Action::Marker)));
         menu.key("up");
         assert_eq!(menu.key("space"), Some(Outcome::Choose(Action::LoopEnd)));
@@ -459,7 +465,7 @@ mod tests {
         assert_eq!(Menu::song(0, Some(false), false, false, false).breaks, [3]);
         assert!(Menu::waveform(Duration::ZERO, false).breaks.is_empty());
         let inside = Menu::waveform(Duration::ZERO, true);
-        assert_eq!(inside.breaks, [3]);
+        assert_eq!(inside.breaks, [4]);
         assert!(labels(&inside).contains(&"Clear the loop"));
         // Nothing to say about the loop or marker: no line under the song's entries.
         assert!(Menu::playing(Some(false), false, false, false).breaks.is_empty());

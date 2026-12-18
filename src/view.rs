@@ -148,6 +148,11 @@ impl Picker {
 #[derive(Clone, Default)]
 struct Strip(Rc<Cell<(Bounds<Pixels>, Duration, Duration)>>);
 
+enum SectionShape {
+    Bar(f32),
+    Pin((f32, f32)),
+}
+
 impl Strip {
     /// The moment under `x`, and how many seconds a pixel there is.
     fn time_at(&self, x: Pixels) -> Option<(Duration, f64)> {
@@ -313,6 +318,7 @@ struct Sweep {
 #[derive(Clone, Copy)]
 struct Shaping {
     i: usize,
+    pin: Option<Duration>,
     start: bool,
     x: Pixels,
     double: bool,
@@ -422,6 +428,7 @@ pub struct Odeion {
     help: bool,
     /// What's typed on the ⌘? sheet, to find keys by.
     help_query: String,
+    mouse_guide: bool,
     settings: Settings,
     /// The ⌘, page, when open.
     prefs: Option<Prefs>,
@@ -464,8 +471,10 @@ pub struct Odeion {
     regions: Regions,
     /// The name being typed for the loop as a region (`r`).
     naming: Option<String>,
-    /// The section being renamed from its menu; without one, `naming` names the loop.
+    /// The section being renamed from its menu.
     renaming: Option<usize>,
+    /// Fixed when the naming sheet opens, even if playback moves to another song.
+    marking: Option<(PathBuf, Duration)>,
     /// Other recordings per song, and which of the playing song's is on: 0 the song
     /// itself, n its n-th variation.
     variations: Variations,
@@ -712,6 +721,7 @@ impl Odeion {
             searching: false,
             help: false,
             help_query: String::new(),
+            mouse_guide: false,
             settings,
             prefs: None,
             moved: None,
@@ -736,6 +746,7 @@ impl Odeion {
             regions: Regions::load(&regions_file()),
             naming: None,
             renaming: None,
+            marking: None,
             variations: Variations::load(&variations_file()),
             variation: 0,
             speed: Default::default(),
@@ -2116,13 +2127,13 @@ impl Odeion {
     }
 
     /// The speed: slower and faster by 5%, and what plays now, lit when it isn't full
-    /// speed (a click there is `s`). Right-click or the chevron for presets and the
+    /// speed (a click there is `S`). Right-click or the chevron for presets and the
     /// trainer.
     fn speed_control(&self, narrow: bool, cx: &mut Context<Self>) -> impl IntoElement {
         let t = t();
         let on = self.speed.on;
         let label = format!("{}%", self.speed.now());
-        // What `s` does from here: to full speed, or back to the kept speed.
+        // What `S` does from here: to full speed, or back to the kept speed.
         let switch = match (on, self.speed.percent) {
             (true, kept) => format!("Full speed, again back to {kept}%"),
             (false, 100) => "Full speed; − slows it down".to_string(),
@@ -3098,6 +3109,14 @@ impl Odeion {
                 cx.notify();
                 return;
             }
+            _ if self.deleting_section.is_some() => {
+                match keys::section_delete(press, event.is_held) {
+                    Some(true) => self.confirm_section_delete(),
+                    Some(false) => self.deleting_section = None,
+                    None => {}
+                }
+                return cx.notify();
+            }
             // The Edit info sheet keeps its typing: nothing opens over it.
             Some(Action::Help) if self.info.is_none() => {
                 self.help = !self.help;
@@ -3203,7 +3222,7 @@ impl Odeion {
             match k.key.as_str() {
                 "enter" => self.name_region(),
                 // A dialog's Esc: nothing saved.
-                "escape" => (self.naming, self.renaming) = (None, None),
+                "escape" => (self.naming, self.renaming, self.marking) = (None, None, None),
                 "backspace" => {
                     name.pop();
                 }
@@ -3496,11 +3515,20 @@ impl Odeion {
                 }
             }
             Action::Grid => self.grid = !self.grid,
+            Action::MarkSection => {
+                if let Some(recording) = self.recording() {
+                    self.mark_section(&recording, self.audio.position(), "");
+                }
+            }
+            Action::LoopToEnd => {} // Only in a section's menu.
             Action::SaveRegion => {
                 let Some(recording) = self.recording() else { return };
                 if self.audio.looping.active() {
                     let known = self.regions.matching(&recording, self.audio.looping);
                     self.naming = Some(known.map(|r| r.name.clone()).unwrap_or_default());
+                } else {
+                    self.marking = Some((recording, self.audio.position()));
+                    self.naming = Some(String::new());
                 }
             }
             Action::Region(forward) => {
@@ -3719,6 +3747,17 @@ impl Odeion {
         self.regions.current(&recording, self.audio.looping, self.audio.position())
     }
 
+    fn mark_section(&mut self, recording: &std::path::Path, at: Duration, name: &str) {
+        let saved = self.regions.mark(recording, at, name);
+        self.message = Some((format!("marked {saved}"), false));
+        self.sections_collapsed = false;
+        self.store_regions();
+    }
+
+    fn section_end(&self, region: &Region) -> Option<Duration> {
+        Some(self.regions.end(&self.recording()?, region, self.audio.duration?))
+    }
+
     fn loop_region(&mut self, i: usize) {
         let Some(recording) = self.recording() else { return };
         if let Some(region) = self.regions.of(&recording).get(i).cloned() {
@@ -3729,7 +3768,9 @@ impl Odeion {
     /// Opens the export sheet on section `i`, or on the loop.
     fn open_export(&mut self, section: Option<usize>) {
         let part = match section {
-            Some(i) => self.recording().and_then(|r| self.regions.of(&r).get(i).cloned()).map(|r| (r.start, r.end, r.name)),
+            Some(i) => self.recording()
+                .and_then(|r| self.regions.of(&r).get(i).cloned())
+                .and_then(|r| Some((r.start, self.section_end(&r)?, r.name))),
             None => {
                 let looping = self.audio.looping;
                 looping.end.map(|end| {
@@ -3841,9 +3882,30 @@ impl Odeion {
             (Target::Moment(at), Action::LoopEnd) => self.loop_end(self.snap(at)),
             // Moves the marker there; it never clears from a menu.
             (Target::Moment(at), Action::Marker) => self.set_marker(Some(self.snap(at))),
+            (Target::Moment(at), Action::MarkSection) => {
+                if let Some(recording) = self.recording() {
+                    self.mark_section(&recording, self.snap(at), "");
+                }
+            }
+            (Target::Section(i), Action::LoopStart | Action::LoopEnd | Action::LoopToEnd) => {
+                let Some(recording) = self.recording() else { return };
+                let Some(at) = self.regions.of(&recording).get(i).map(|r| r.start) else { return };
+                if action == Action::LoopStart {
+                    self.audio.looping = crate::audio::Loop { start: Some(at), ..Default::default() };
+                    self.message = Some(("A set. Right-click a later section to choose B.".into(), false));
+                } else if action == Action::LoopToEnd {
+                    if let Some(end) = self.audio.duration {
+                        self.play_range(at, end);
+                    }
+                } else if let Some(start) = self.audio.looping.start {
+                    self.play_range(start, at);
+                } else {
+                    self.message = Some(("Choose Start loop here (A) on an earlier section first.".into(), false));
+                }
+            }
             (Target::Section(i), Action::LoopRegion) => self.loop_region(i),
             (Target::Section(i), Action::Export) => self.open_export(Some(i)),
-            // Asks first, beside the section lane.
+            // The popup confirms the clicked section even if playback moves on.
             (Target::Section(i), Action::RemoveRegion) => self.ask_delete_section(Some(i)),
             (Target::Section(i), Action::SaveRegion) => {
                 let name = self.recording().and_then(|r| self.regions.of(&r).get(i).map(|s| s.name.clone()));
@@ -4230,6 +4292,10 @@ impl Odeion {
     /// where it is. From a section's menu, that section is renamed instead.
     fn name_region(&mut self) {
         let Some(name) = self.naming.take() else { return };
+        if let Some((recording, start)) = self.marking.take() {
+            self.mark_section(&recording, start, &name);
+            return;
+        }
         if let Some(i) = self.renaming.take() {
             let Some(recording) = self.recording() else { return };
             if let Some(name) = self.regions.rename(&recording, i, name.trim()) {
@@ -4245,7 +4311,7 @@ impl Odeion {
             .filter(|n| !n.is_empty())
             .unwrap_or_else(|| Region::default_name(start, end));
         self.message = Some((format!("saved {name}"), false));
-        let region = Region { name, start, end };
+        let region = Region { name, start, end: Some(end) };
         self.regions.save(&recording, region);
         self.store_regions();
     }
@@ -4259,11 +4325,21 @@ impl Odeion {
     /// A section as the loop, framed and playing from its start. From then on the loop
     /// is its own: changing it leaves the section as it is.
     fn play_region(&mut self, region: &Region) {
+        if let Some(end) = self.section_end(region) {
+            self.play_range(region.start, end);
+        }
+    }
+
+    fn play_range(&mut self, start: Duration, end: Duration) {
+        let Some(looping) = Regions::between(start, end) else {
+            self.message = Some(("Choose an end at least 0.1 s after A.".into(), false));
+            return;
+        };
         self.waveform.panned = None;
-        self.audio.looping =
-            crate::audio::Loop { start: Some(region.start), end: Some(region.end), off: false };
+        self.audio.looping = looping;
         self.frame_loop();
-        self.audio.play_from(region.start);
+        self.audio.play_from(start);
+        self.message = Some((format!("Looping {} to {}", ui::clock(start), ui::clock(end)), false));
     }
 
     /// To a section's start, playing or paused as it was (Tim, 2026-11-11: a click on a
@@ -4281,7 +4357,8 @@ impl Odeion {
         }
         // A loop still on stays framed (`wave::fit`), so only a section without one is.
         if let Some(song) = self.audio.duration.filter(|_| !self.audio.looping.looping()) {
-            let (span, from) = wave::section_view(region.start, region.end, song);
+            let Some(end) = self.section_end(region) else { return };
+            let (span, from) = wave::section_view(region.start, end, song);
             self.waveform = wave::View { span: Some(span), panned: Some(from) };
             self.section_held = Some(wave::Held::Waiting);
         }
@@ -4810,10 +4887,18 @@ impl Odeion {
             shape.moved |= f32::from(event.position.x - shape.x).abs() > 3.;
             self.shaping = Some(shape);
             // The lane sits flush over the detail, as wide, so the detail's scale is its.
-            let (true, Some(recording), Some((at, _))) =
+            let (true, Some(recording), Some((at, seconds_per_pixel))) =
                 (shape.moved, self.recording(), self.detail.time_at(event.position.x))
             else {
                 return;
+            };
+            let at = match shape.pin {
+                Some(origin) => {
+                    let (_, from, to) = self.detail.0.get();
+                    let delta = f32::from(event.position.x - shape.x) as f64 * seconds_per_pixel;
+                    crate::regions::drag_pin(origin, delta, from, to)
+                }
+                None => at,
             };
             let at = if event.modifiers.alt { at } else { self.snap(at) };
             self.deleting_section = None;
@@ -5782,6 +5867,30 @@ fn cover(path: Option<PathBuf>, size: f32) -> gpui::AnyElement {
 }
 
 impl Odeion {
+    fn mouse_topic(topic: &crate::guide::Topic) -> Div {
+        let t = t();
+        let text = div().flex_1().min_w_0().flex().flex_col().gap_1()
+            .child(div().text_color(rgb(t.text)).font_weight(gpui::FontWeight::MEDIUM).child(topic.title))
+            .children(topic.steps.iter().map(|&step| div().text_sm().text_color(rgb(t.text_dim)).child(step)));
+        div().flex().flex_none().gap_3().py_2()
+            .child(div().size(px(34.)).flex_none().rounded_lg().bg(rgb(t.accent_soft))
+                .flex().items_center().justify_center().child(ui::icon(topic.icon, 19., t.accent_text)))
+            .child(text.when(topic.pin_example, |d| {
+                let pin = |name, edge| div().flex().flex_col().items_center().gap_1()
+                    .child(div().w(px(25.)).h(px(21.)).rounded_sm().border_1().border_color(rgb(t.section))
+                        .bg(rgb(t.surface)).text_sm().text_color(rgb(t.text)).flex().items_center().justify_center().child(name))
+                    .child(div().font_family(MONO).text_xs().text_color(rgb(t.loop_text)).child(edge));
+                d.child(div().mt_2().px_3().py_2().rounded_md().bg(tint(t.loops, 0x16))
+                    .border_l_2().border_r_2().border_color(rgb(t.loops))
+                    .flex().items_center().justify_between()
+                    .child(pin("C", "A · start"))
+                    .child(pin("D", ""))
+                    .child(pin("E", ""))
+                    .child(pin("F", ""))
+                    .child(pin("G", "B · end")))
+            }))
+    }
+
     /// The ⌘? sheet: every key, over a dimmed window. Esc, ⌘? or a click closes it.
     fn render_help(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let keyboard = self.settings.keyboard;
@@ -5841,17 +5950,35 @@ impl Odeion {
         for g in keys::sheet(self.mode()).filter(|g| shown(g) > 0) {
             if lines(&left) <= lines(&right) { left.push(g) } else { right.push(g) }
         }
+        let topics: Vec<_> = crate::guide::topics(query).collect();
+        let mouse = self.mouse_guide || (!query.is_empty() && left.is_empty() && !topics.is_empty());
+        let tab = |id: &'static str, icon, label: &'static str, guide: bool, cx: &mut Context<Self>| {
+            let active = guide == mouse;
+            let color = if active { t().accent_text } else { t().text_dim };
+            div().id(id).flex().items_center().gap_2().px_3().py_1().rounded_md()
+                .text_sm().text_color(rgb(color)).cursor_pointer()
+                .when(active, |d| d.bg(rgb(t().accent_soft)))
+                .when(!active, |d| d.hover(|d| d.bg(rgb(t().hover))))
+                .child(ui::icon(icon, 16., color)).child(label)
+                .on_click(cx.listener(move |o, _, _, cx| {
+                    cx.stop_propagation();
+                    o.mouse_guide = guide;
+                    o.help_query.clear();
+                    cx.notify();
+                }))
+        };
         overlay("help")
             .on_click(cx.listener(|odeion, _, _, cx| {
                 odeion.help = false;
+                odeion.help_query.clear();
                 cx.notify();
             }))
             .child(
                 div()
                     .id("keys-sheet")
-                    // Scrolls rather than cuts keys off in a short window.
+                    .on_click(|_, _, cx| cx.stop_propagation())
+                    .when(mouse, |d| d.w(px(720.)).max_w(relative(0.96)))
                     .max_h(relative(0.94))
-                    .overflow_y_scroll()
                     .flex()
                     .flex_col()
                     .gap_4()
@@ -5860,19 +5987,21 @@ impl Odeion {
                     .bg(rgb(t().surface))
                     .border_1()
                     .border_color(rgb(t().border))
-                    // The sheet lists this mode's keys, so it says which mode that is.
+                    // Keep both tabs and the search field above the scrolling results.
                     .child(
                         div()
                             .flex()
                             .items_center()
                             .gap_4()
-                            .child(div().text_color(rgb(t().accent_text)).child(match self.mode() {
+                            .flex_none()
+                            .child(tab("key-tab", "keyboard", match self.mode() {
                                 keys::Mode::Library => "Library keys",
                                 keys::Mode::Search => "Search keys",
                                 keys::Mode::Practice => "Practice keys",
                                 keys::Mode::Queue => "Queue keys",
                                 keys::Mode::Scales => "Scales keys",
-                            }))
+                            }, false, cx))
+                            .child(tab("mouse-tab", "mouse", "Mouse guide", true, cx))
                             .child(
                                 div()
                                     .flex_1()
@@ -5886,7 +6015,7 @@ impl Odeion {
                                     .text_sm()
                                     .child(ui::icon("search", 13., t().text_dim))
                                     .child(if query.is_empty() {
-                                        div().text_color(rgb(t().text_dim)).child("type to find a key")
+                                        div().text_color(rgb(t().text_dim)).child("type to search help")
                                     } else {
                                         div().text_color(rgb(t().text)).child(query.to_string())
                                     }),
@@ -5896,16 +6025,23 @@ impl Odeion {
                                 odeion.help_query.clear();
                             })),
                     )
-                    .when(left.is_empty(), |d| {
-                        d.child(div().text_sm().text_color(rgb(t().text_dim)).child("no key does that here"))
-                    })
                     .child(
                         div()
-                            .flex()
-                            .gap_6()
-                            .child(div().flex().flex_col().gap_5().children(left.into_iter().map(group)))
-                            .child(div().flex().flex_col().gap_5().children(right.into_iter().map(group))),
-                    ),
+                            .id(if mouse { "guide-results" } else { "shortcut-results" })
+                            .min_h_0()
+                            .overflow_y_scroll()
+                            .when(if mouse { topics.is_empty() } else { left.is_empty() }, |d| {
+                                d.child(div().text_sm().text_color(rgb(t().text_dim)).child("No matches"))
+                            })
+                            .when(mouse, |d| d.child(div().flex().flex_col().children(topics.into_iter().map(Self::mouse_topic))))
+                            .when(!mouse, |d| d.child(
+                                div()
+                                    .flex()
+                                    .gap_6()
+                                    .child(div().flex().flex_col().gap_5().children(left.into_iter().map(group)))
+                                    .child(div().flex().flex_col().gap_5().children(right.into_iter().map(group))),
+                            ))
+                    )
             )
     }
 
@@ -6050,8 +6186,11 @@ impl Odeion {
         }
         about.push(format!("{:.1} s shown", (to - from).as_secs_f64()));
         let toolbar = self.practice_toolbar(title, about.join(" · "), width - sidebar - 48., cx);
-        let lane = self.region_lane(song.unwrap_or_default(), cx);
-        let detail_lane = self.detail_lane(from, to, cx);
+        // Both strips fill the column. Use this frame's width even on the first
+        // draw, before GPUI has reported the strips' bounds.
+        let lane_width = (width - sidebar - 38.).max(1.);
+        let lane = self.region_lane(song.unwrap_or_default(), lane_width, cx);
+        let detail_lane = self.detail_lane(from, to, lane_width, cx);
         let panel = if self.queue_at.is_some() {
             self.render_sidebar(cx).into_any_element()
         } else {
@@ -6059,7 +6198,7 @@ impl Odeion {
         };
         let edges: Vec<Duration> = self
             .recording()
-            .map(|r| self.regions.of(&r).iter().flat_map(|s| [s.start, s.end]).collect())
+            .map(|r| self.regions.of(&r).iter().flat_map(|s| std::iter::once(s.start).chain(s.end)).collect())
             .unwrap_or_default();
         let loop_bar = self.loop_bar(width - sidebar - 48., cx);
         let lanes = self.stem_lanes(song.unwrap_or_default(), at, height, cx);
@@ -6277,7 +6416,7 @@ impl Odeion {
                 .rounded_md()
                 .cursor_pointer()
                 .map(|d| lit_cues(d, lit))
-                .slower_tooltip(self.tip(format!("{} · Click to jump, double-click to loop", region.name), &[]))
+                .slower_tooltip(self.tip(region.tip(self.audio.looping), &[]))
                 .hover(|d| d.bg(rgb(t.hover)))
                 .child(
                     div()
@@ -6323,10 +6462,12 @@ impl Odeion {
                     .child(sections)
                     .when(!folded, |d| d.children(rows))
                     .when(!folded && list.is_empty(), |d| {
-                        d.child(div().px_2().text_xs().text_color(rgb(t.text_dim)).child("Draw a loop to save your first section."))
+                        d.child(div().px_2().text_xs().text_color(rgb(t.text_dim)).child("Mark a start or save a loop as a section."))
                     }),
             )
             .child(navigation)
+            .child(self.tool("mark-section", "plus", "Mark a section start now, name it later", Action::MarkSection, false, cx)
+                .w_full().h(px(32.)).gap_2().text_sm().text_color(rgb(t.accent_text)).child("Mark start"))
             .child(self.tool("save-section", "bookmark-plus", "Save the loop as a section, or rename it", Action::SaveRegion, false, cx)
                 .w_full().h(px(40.)).gap_2().text_sm().text_color(rgb(t.accent_text)).child("Save section"))
             .into_any_element()
@@ -6501,35 +6642,44 @@ impl Odeion {
         )
     }
 
-    /// A section as a named block in a lane, lit while it is the one in play: a click
-    /// jumps to it, a double-click loops it, a right-click opens its menu. `left` and
-    /// `wide` place it as fractions of the lane.
-    fn section_block(&self, id: (&'static str, usize), name: &str, left: f32, wide: f32, lit: bool, cx: &mut Context<Self>) -> Stateful<Div> {
+    /// Only saved loops occupy a span. A start has a compact label whose tip
+    /// stays on the timestamp, even when its text needs to sit to one side.
+    fn section_block(&self, id: (&'static str, usize), region: &Region, left: f32, wide: SectionShape, lit: bool, cx: &mut Context<Self>) -> Stateful<Div> {
         let t = t();
         let i = id.1;
-        div()
-            .id(id)
-            // Only the name: the block may be too narrow to show it.
-            .slower_tooltip(self.tip(name.to_string(), &[]))
-            .absolute()
-            .top_0()
-            .h_full()
-            .left(relative(left))
-            .w(relative(wide))
+        let label = div()
             .px_1()
             .flex()
             .items_center()
             .overflow_hidden()
             .rounded_sm()
             .bg(tint(t.section, if lit { t.section_fill_lit } else { t.section_fill }))
-            .border_l_1()
-            .border_r_1()
             .border_color(rgb(t.section))
-            .cursor_pointer()
-            .text_xs()
             .when(lit, |d| d.font_weight(gpui::FontWeight::MEDIUM))
             .text_color(rgb(if lit { t.text } else { t.text_dim }))
-            .child(div().truncate().child(name.to_string()))
+            .child(div().truncate().child(region.name.clone()));
+        div()
+            .id(id)
+            .slower_tooltip(self.tip(region.tip(self.audio.looping), &[]))
+            .absolute()
+            .top_0()
+            .h_full()
+            .left(relative(left))
+            .cursor_pointer()
+            .text_xs()
+            .map(|d| match wide {
+                SectionShape::Bar(width) => d.w(relative(width)).overflow_hidden()
+                    .child(label.size_full().border_l_1().border_r_1()),
+                SectionShape::Pin((width, offset)) => {
+                    d.w(px(width)).ml(px(-offset)).flex().flex_col().justify_end()
+                        .when(width >= 10., |d| d.child(label.w_full().h(px(18.)).justify_center()
+                            .when(width >= 20., |l| l.border_1())
+                            .when(width < 20., |l| l.px_0().text_size(px(10.)))))
+                        .children([9., 7., 5., 3., 1.].into_iter().map(|w| {
+                            div().flex_none().ml(px(offset - w / 2.)).w(px(w)).h(px(1.)).bg(rgb(t.section))
+                        }))
+                }
+            })
             .on_click(cx.listener(move |odeion, e: &gpui::ClickEvent, _, cx| {
                 odeion.pick_region(i, e.click_count() >= 2);
                 cx.notify();
@@ -6547,7 +6697,7 @@ impl Odeion {
     /// in the stretch shown, for setting a loop inside one. Their edges drag here
     /// (snapping to beats on the grid, ⌥ freely), by grips inside each section. Nothing
     /// when the recording has none.
-    fn detail_lane(&self, from: Duration, to: Duration, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
+    fn detail_lane(&self, from: Duration, to: Duration, width: f32, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
         let recording = self.recording()?;
         let list = self.regions.of(&recording).to_vec();
         let span = to.saturating_sub(from).as_secs_f64();
@@ -6558,11 +6708,12 @@ impl Odeion {
         // A grip inside the section at an edge that's in view, wide enough to hit. A
         // press that doesn't move is a click on the section.
         let handle = |i: usize, start: bool, cx: &mut Context<Self>| {
+            let pin = list[i].end.is_none().then_some(list[i].start);
             div()
                 .absolute()
                 .top_0()
                 .h_full()
-                .w(px(HIT))
+                .map(|d| if pin.is_some() { d.w_full() } else { d.w(px(HIT)) })
                 .when(start, |d| d.left_0())
                 .when(!start, |d| d.right_0())
                 .cursor(gpui::CursorStyle::ResizeLeftRight)
@@ -6571,77 +6722,123 @@ impl Odeion {
                     cx.listener(move |odeion, e: &MouseDownEvent, _, cx| {
                         cx.stop_propagation();
                         let double = e.click_count >= 2;
-                        odeion.shaping = Some(Shaping { i, start, x: e.position.x, double, moved: false });
+                        odeion.shaping = Some(Shaping { i, pin, start, x: e.position.x, double, moved: false });
                         cx.notify();
                     }),
                 )
         };
         let mut blocks = Vec::new();
-        for (i, region) in list.iter().enumerate().filter(|(_, r)| r.end > from && r.start < to) {
+        let mut pins = Vec::new();
+        for (i, region) in list.iter().enumerate() {
+            let Some(end) = region.end else {
+                if (from..=to).contains(&region.start) {
+                    let x = ((region.start - from).as_secs_f64() / span) as f32;
+                    let layout = crate::regions::pin_layout(&list, i, from, to, width);
+                    pins.push(self.section_block(("detail-region", i), region, x, SectionShape::Pin(layout), current == Some(i), cx)
+                        .child(handle(i, true, cx)));
+                }
+                continue;
+            };
+            if end <= from || region.start >= to || end <= region.start {
+                continue;
+            }
             // Cut to the stretch shown; a cut edge has no grip.
-            let (a, b) = (region.start.max(from), region.end.min(to));
+            let (a, b) = (region.start.max(from), end.min(to));
             let left = ((a - from).as_secs_f64() / span) as f32;
             let wide = ((b - a).as_secs_f64() / span) as f32;
-            let mut block = self.section_block(("detail-region", i), &region.name, left, wide, current == Some(i), cx);
+            let mut block = self.section_block(("detail-region", i), region, left, SectionShape::Bar(wide), current == Some(i), cx);
             if region.start >= from {
                 block = block.child(handle(i, true, cx));
             }
-            if region.end <= to {
+            if end <= to {
                 block = block.child(handle(i, false, cx));
             }
             blocks.push(block);
         }
-        Some(div().relative().h(px(22.)).overflow_hidden().children(blocks).into_any_element())
+        Some(div().relative().h(px(24.)).overflow_hidden().children(blocks).children(pins).into_any_element())
     }
 
-    /// The playing song's sections as named blocks along the whole song, the one in play
-    /// lit, with saving and deleting beside them. They're moved on the detail's lane:
+    /// Pins and saved loops along the whole song. They move on the detail lane:
     /// here they'd be too narrow to grab (Tim, 2026-11-11).
-    fn region_lane(&self, song: Duration, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
+    fn region_lane(&self, song: Duration, width: f32, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
         let t = t();
         let recording = self.recording()?;
         let list = self.regions.of(&recording).to_vec();
-        let asking = self
-            .deleting_section
-            .as_ref()
-            .and_then(|asked| list.iter().position(|r| r == asked).map(|i| (i, asked.name.clone())));
         let current = self.regions.current(&recording, self.audio.looping, self.audio.position());
         let length = song.as_secs_f64().max(1e-3);
         let empty = list.is_empty();
-        let lane = div().flex_1().relative().h(px(26.)).when(empty, |d| {
-            d.flex().items_center().px_2().text_xs().text_color(rgb(t.text_dim)).child("No sections yet: set a loop, then save it with r")
+        let lane = div().w_full().flex_none().relative().h(px(26.)).when(empty, |d| {
+            d.flex().items_center().px_2().text_xs().text_color(rgb(t.text_dim)).child("Mark a section start or save a loop")
         });
-        let lane = lane.children(list.iter().enumerate().map(|(i, region)| {
+        let mut order: Vec<_> = list.iter().enumerate().collect();
+        order.sort_by_key(|(_, region)| region.end.is_none());
+        let lane = lane.overflow_hidden().children(order.into_iter().map(|(i, region)| {
             let left = (region.start.as_secs_f64() / length) as f32;
-            let wide = ((region.end - region.start).as_secs_f64() / length) as f32;
-            self.section_block(("region", i), &region.name, left, wide, current == Some(i), cx)
+            let wide = match region.end {
+                Some(end) => SectionShape::Bar((end.saturating_sub(region.start).as_secs_f64() / length) as f32),
+                None => SectionShape::Pin(crate::regions::pin_layout(&list, i, Duration::ZERO, song, width)),
+            };
+            self.section_block(("region", i), region, left, wide, current == Some(i), cx)
         }));
-        // A click on delete (or the menu's Delete) asks once more, as a playlist's does;
-        // dd is two presses already.
-        let tools = match asking {
-            Some((i, name)) => pill()
-                .child(
-                    self.choice("section-delete-for-good", &format!("Delete {name} for good"), "", t.danger, cx, move |odeion| {
-                        odeion.deleting_section = None;
-                        odeion.remove_region(i);
-                    })
-                    .max_w(px(240.))
-                    .overflow_hidden(),
-                )
-                .child(self.button("section-keep", "x", "Keep it", &[], false, cx, |odeion, _, _| odeion.deleting_section = None)),
-            None => pill()
-                .child(self.tool("region-save", "bookmark-plus", "Save the loop as a section, or rename its section", Action::SaveRegion, false, cx))
-                .child(self.button(
-                    "region-delete",
-                    "bookmark-minus",
-                    "Delete the section playing (asks first)",
-                    &[Action::RemoveRegion],
-                    false,
-                    cx,
-                    |odeion, _, _| odeion.ask_delete_section(odeion.region_in_play()),
-                )),
-        };
-        Some(div().flex().items_center().gap_2().child(lane).child(tools).into_any_element())
+        Some(lane.into_any_element())
+    }
+
+    // Keep controls outside the timeline so both lanes align with the waveforms.
+    fn section_tools(&self, cx: &mut Context<Self>) -> Div {
+        pill()
+            .child(self.tool("region-save", "bookmark-plus", "Save the loop or name a start at the playhead", Action::SaveRegion, false, cx))
+            .child(self.button(
+                "region-delete",
+                "bookmark-minus",
+                "Delete the section playing (asks first)",
+                &[Action::RemoveRegion],
+                false,
+                cx,
+                |odeion, _, _| odeion.ask_delete_section(odeion.region_in_play()),
+            ))
+    }
+
+    fn confirm_section_delete(&mut self) {
+        let Some(asked) = self.deleting_section.take() else { return };
+        let Some(recording) = self.recording() else { return };
+        if let Some(i) = self.regions.of(&recording).iter().position(|r| r == &asked) {
+            self.remove_region(i);
+        }
+    }
+
+    fn render_section_delete(&self, section: &Region, cx: &mut Context<Self>) -> impl IntoElement {
+        let t = t();
+        let title = if section.end.is_some() { "Delete section?" } else { "Delete pin?" };
+        overlay("section-delete-overlay")
+            .on_click(cx.listener(|odeion, _, _, cx| {
+                odeion.deleting_section = None;
+                cx.notify();
+            }))
+            .child(
+                div()
+                    .id("section-delete-dialog")
+                    .w(px(380.))
+                    .p_5()
+                    .flex()
+                    .flex_col()
+                    .gap_3()
+                    .rounded_lg()
+                    .bg(rgb(t.surface))
+                    .border_1()
+                    .border_color(rgb(t.border))
+                    .on_click(|_, _, cx| cx.stop_propagation())
+                    .child(self.sheet_header(
+                        "bookmark-minus",
+                        title,
+                        self.button("section-delete-close", "x", "Cancel", &[], false, cx, |o, _, _| o.deleting_section = None),
+                    ))
+                    .child(div().flex().items_center().gap_2()
+                        .child(div().flex_1().min_w_0().truncate().text_color(rgb(t.text)).child(section.name.clone()))
+                        .child(div().font_family(MONO).text_sm().text_color(rgb(t.text_dim)).child(section.label())))
+                    .child(div().flex().justify_end().gap_2().pt_2()
+                        .child(self.choice("section-keep", "Cancel", "Esc", t.text, cx, |o| o.deleting_section = None))
+                        .child(self.choice("section-delete-confirm", "Delete", "Enter", t.danger, cx, Self::confirm_section_delete))),
+            )
     }
 
     /// Asks "for good?" before deleting section `i` of the playing recording.
@@ -6657,7 +6854,7 @@ impl Odeion {
     /// named grid and follow controls lose their labels before the zoom tools move.
     fn practice_toolbar(&self, title: String, about: String, width: f32, cx: &mut Context<Self>) -> gpui::AnyElement {
         let t = t();
-        let compact = width < 640.;
+        let compact = width < 720.;
         let info = div().id("practice-info").flex_1().min_w_0().flex().flex_col()
             .slow_tooltip(self.tip(format!("{title} · {about}"), &[]))
             .child(div().truncate().text_lg().font_weight(gpui::FontWeight::MEDIUM).child(title))
@@ -6669,6 +6866,7 @@ impl Odeion {
             .flex_wrap()
             .gap_2()
             .child(info.min_w(px(80.)))
+            .child(self.section_tools(cx))
             // Any speed from 25 to 110%. Right-click for presets.
             .child(
                 pill()
@@ -8262,15 +8460,16 @@ impl Odeion {
         let looping = self.audio.looping;
         // From a section's menu, that section; otherwise the loop, maybe a section already.
         let section = self.renaming.zip(self.recording()).and_then(|(i, r)| self.regions.of(&r).get(i).cloned());
-        let where_ = match &section {
-            Some(s) => Region::default_name(s.start, s.end),
-            None => looping
+        let where_ = match (&section, &self.marking) {
+            (_, Some((_, at))) => ui::clock(*at),
+            (Some(s), _) => s.label(),
+            _ => looping
                 .end
                 .map(|end| Region::default_name(looping.start.unwrap_or_default(), end))
                 .unwrap_or_default(),
         };
         let renaming = section.is_some()
-            || self.recording().is_some_and(|r| self.regions.matching(&r, looping).is_some());
+            || (self.marking.is_none() && self.recording().is_some_and(|r| self.regions.matching(&r, looping).is_some()));
         let action = |id: &'static str, label: &'static str, key: &'static str, primary: bool| {
             div()
                 .id(id)
@@ -8292,7 +8491,7 @@ impl Odeion {
         };
         overlay("naming")
             .on_click(cx.listener(|odeion, _, _, cx| {
-                (odeion.naming, odeion.renaming) = (None, None);
+                (odeion.naming, odeion.renaming, odeion.marking) = (None, None, None);
                 cx.notify();
             }))
             .child(
@@ -8315,7 +8514,7 @@ impl Odeion {
                             .items_center()
                             .gap_2()
                             .child(ui::icon("bookmark-plus", 16., t.section))
-                            .child(div().text_color(rgb(t.text)).child(if renaming { "Rename this section" } else { "Name this section" }))
+                            .child(div().text_color(rgb(t.text)).child(if renaming { "Rename this section" } else if self.marking.is_some() { "Name this section start" } else { "Name this section" }))
                             .child(div().flex_1())
                             .child(div().font_family(MONO).text_xs().text_color(rgb(t.loop_text)).child(where_.clone())),
                     )
@@ -8342,7 +8541,7 @@ impl Odeion {
                             .justify_end()
                             .gap_2()
                             .child(action("naming-cancel", "Cancel", "Esc", false).on_click(cx.listener(|odeion, _, _, cx| {
-                                (odeion.naming, odeion.renaming) = (None, None);
+                                (odeion.naming, odeion.renaming, odeion.marking) = (None, None, None);
                                 cx.notify();
                             })))
                             .child(action("naming-save", "Save", "Enter", true).on_click(cx.listener(|odeion, _, _, cx| {
@@ -10451,7 +10650,7 @@ impl Render for Odeion {
                     })
                     .when(!self.practice && !self.scales_open, |d| d.child(self.list_switch(cx)))
                     .child(self.tool("eq", "sliders-vertical", "EQ", Action::EqSheet, !self.settings.eq.flat(), cx))
-                    .child(self.tool("keys", "keyboard", "Every key", Action::Help, self.help, cx))
+                    .child(self.tool("keys", "keyboard", "Keyboard shortcuts and mouse guide", Action::Help, self.help, cx))
                     .child(self.tool("settings", "settings-2", "Settings", Action::Settings, self.prefs.is_some(), cx)),
             )
             .font_family(UI)
@@ -10565,6 +10764,7 @@ impl Render for Odeion {
                     self.choice("stop-writing", "Stop after current file", "", t().text, cx, |o| {
                         if let Some(s) = &o.saving_info { s.stop.store(true, std::sync::atomic::Ordering::Relaxed); }
                     }))))
+            .children(self.deleting_section.as_ref().map(|section| self.render_section_delete(section, cx)))
             .children(self.render_menu(cx))
     }
 }

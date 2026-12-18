@@ -5,6 +5,22 @@ release's notes on GitHub.
 
 ## Unreleased
 
+**New**
+
+- Open the **Mouse guide** in ⌘? for illustrated steps you can search offline,
+  including how to loop between two pins.
+- In Practice, press `s` to drop a lettered pin where a section starts. Rename it
+  later, or loop to the next pin, any later section or the end of the song.
+  Hover over a pin to see how to set the loop edges.
+  `Shift+S` now switches between full speed and your practice speed.
+
+**Fixed**
+
+- Deleting a pin or section now asks for confirmation in a centred popup so the
+  practice controls stay in place.
+- Drag a pin anywhere on its label above the detail waveform. The tip stays
+  the same distance from the pointer.
+
 ## 0.12.0 (2026-12-17)
 
 Keep one hand on your instrument and use the other to switch sections, slow down
