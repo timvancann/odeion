@@ -17,12 +17,36 @@ const SAME: Duration = Duration::from_millis(5);
 const MIN_LENGTH: Duration = Duration::from_millis(100);
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(from = "StoredRegion", into = "StoredRegion")]
 pub struct Region {
     pub name: String,
     pub start: Duration,
     /// Only saved loops have a fixed end. A named start runs to the next named start.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub end: Option<Duration>,
+}
+
+// 0.12 requires an end on every entry or it sets the entire file aside.
+// Give it a short playable section. Only the pin flag matters to newer builds.
+// Also accept the first development builds' pins, which omitted the end.
+#[derive(Serialize, Deserialize)]
+struct StoredRegion {
+    name: String,
+    start: Duration,
+    end: Option<Duration>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pin: bool,
+}
+
+impl From<Region> for StoredRegion {
+    fn from(Region { name, start, end }: Region) -> Self {
+        Self { name, start, end: Some(end.unwrap_or_else(|| start.saturating_add(MIN_LENGTH))), pin: end.is_none() }
+    }
+}
+
+impl From<StoredRegion> for Region {
+    fn from(r: StoredRegion) -> Self {
+        Self { name: r.name, start: r.start, end: if r.pin { None } else { r.end } }
+    }
 }
 
 /// Move by the distance dragged, regardless of where the label was grabbed.
@@ -343,7 +367,16 @@ mod tests {
         assert_eq!(r.end(song, &r.of(song)[0], s(60.)), s(50.));
         assert_eq!(r.matching(song, looped(10., 14.)).unwrap().name, "Lick");
         let json = serde_json::to_value(&r).unwrap();
-        assert!(json["song"][0].get("end").is_none());
+        assert_eq!(json["song"][0]["pin"], true);
+        #[derive(Deserialize)]
+        struct LegacyRegion {
+            end: Duration,
+        }
+        let legacy: HashMap<PathBuf, Vec<LegacyRegion>> = serde_json::from_value(json.clone()).unwrap();
+        assert_eq!(legacy[song][0].end, s(10.) + MIN_LENGTH);
+        assert_eq!(legacy[song][1].end, s(14.));
+        let early: Region = serde_json::from_str(r#"{"name":"A","start":{"secs":10,"nanos":0}}"#).unwrap();
+        assert_eq!(early.end, None);
         assert_eq!(json["song"][1]["end"]["secs"], 14);
         assert_eq!(serde_json::from_value::<Regions>(json).unwrap(), r);
     }

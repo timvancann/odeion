@@ -5,6 +5,11 @@ release's notes on GitHub.
 
 ## Unreleased
 
+## 0.13.0 (2026-12-18)
+
+Mark the verse, chorus and bridge as you listen. Then loop from the verse
+straight through the chorus to the start of the bridge, or practise just one part.
+
 **New**
 
 - Open the **Mouse guide** in ⌘? for illustrated steps you can search offline,
