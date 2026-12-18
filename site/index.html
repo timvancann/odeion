@@ -272,8 +272,7 @@
     <div class="copy">
       <div class="head">
         <h2>Listen</h2>
-        <p>Odeion plays the music folder you already have. Your songs stay where they are;
-           it never writes next to them.</p>
+        <p>Odeion plays the music folder you already have. Listening and scanning leave your songs untouched. Odeion writes tag changes only when you choose Save.</p>
       </div>
       <ul class="points">
         <li><span class="tile"><svg><use href="#i-folder"/></svg></span>
@@ -282,17 +281,19 @@
             <p>Search as you type, or browse albums, artists and favourites.</p></li>
         <li><span class="tile"><svg><use href="#i-list-music"/></svg></span>
             <p>A queue, playlists and a 10-band EQ.</p></li>
+        <li><span class="tile"><svg><use href="#i-search"/></svg></span>
+            <p>Look up songs or albums on MusicBrainz, compare editions and preview a cover. Choose which tag changes to save.</p></li>
       </ul>
     </div>
-    <div class="frame"><img src="media/library.webp" width="1600" height="1256" loading="lazy"
-         alt="The library, songs grouped under their artists"></div>
+    <div class="frame"><img src="media/library.webp" width="1600" height="1281" loading="lazy"
+         alt="Odeion Library with song groups, a queue and the playback controls"></div>
   </div>
 
   <div class="split flip">
     <div class="copy">
       <div class="head">
         <h2>Practise</h2>
-        <p>Press Tab on a song and the list makes way for its waveform.</p>
+        <p>Press Tab on a song or choose Practice on its row. Play, loop and change speed from the same controls in Library and Practice.</p>
       </div>
       <ul class="points">
         <li><span class="tile"><svg><use href="#i-loop"/></svg></span>
@@ -305,21 +306,21 @@
             <p>Drop in stems from <a href="https://moises.ai"><img class="fi" src="media/icons/moises.svg" alt="">Moises</a>
                or any other splitter and Odeion lines them up. Mute or solo each with one key.</p></li>
         <li><span class="tile"><svg><use href="#i-flag"/></svg></span>
-            <p>Name sections and drop a marker. Every song comes back as you left it.</p></li>
+            <p>Name sections, drop a marker and switch between recordings in the Practice sidebar.</p></li>
         <li><span class="tile"><svg><use href="#i-download"/></svg></span>
             <p>Export a loop or a section as MP3 or Ogg, at the speed and pitch you play it,
                with the stems as you hear them.</p></li>
       </ul>
     </div>
-    <div class="frame"><img src="media/stems.webp" width="1600" height="1256" loading="lazy"
-         alt="A song in practice mode with its stems, one lane each"></div>
+    <div class="frame"><img src="media/stems.webp" width="1600" height="1246" loading="lazy"
+         alt="Odeion Practice with a selected solo loop, separate stem sliders and the lead guitar muted"></div>
   </div>
 
   <div class="cards">
     <div class="card"><span class="tile"><svg><use href="#i-keyboard"/></svg></span>
       <p>Keyboard first, with Mac or Vim keys. Every key is also a button, and <code>⌘?</code> lists them.</p></div>
     <div class="card"><span class="tile"><svg><use href="#i-lock"/></svg></span>
-      <p>No account. Odeion only goes online when you ask it to check for updates.</p></div>
+      <p>No account needed. Playback and library browsing work offline. Updates and optional MusicBrainz, cover art and AcoustID lookups go online only when you request them.</p></div>
     <div class="card"><span class="tile"><svg><use href="#i-layers"/></svg></span>
       <p>Keep a backing track or a live version next to a song and switch between them.</p></div>
     <div class="card"><span class="tile"><svg><use href="#i-disc"/></svg></span>
@@ -330,8 +331,7 @@
 <section id="demo">
   <div class="head center">
     <h2>Demo</h2>
-    <p>Five minutes, from adding a music folder to muting the guitar. Click a chapter to
-       start there.</p>
+    <p>Five minutes, from adding a music folder to muting the guitar. The video shows an earlier version of Odeion. Click a chapter to start there.</p>
   </div>
   <div class="frame player" id="player">
     <button class="poster" type="button" data-start="0" aria-label="Play the demo video">
@@ -357,8 +357,7 @@
 <section id="install">
   <div class="head">
     <h2>Installing</h2>
-    <p>Apple charges 99 dollars a year to notarize an app, and Odeion is a free hobby
-       project, so macOS blocks it the first time you open it. You only have to allow it once.</p>
+    <p>The macOS build isn’t notarized, so macOS may block it the first time you open it. You only have to allow it once.</p>
   </div>
 
   <div class="install">
